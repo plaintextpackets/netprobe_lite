@@ -1,0 +1,47 @@
+name: Something isn't working
+description: Report a problem with installing or running Netprobe
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you start, please check whether [upgrading](https://github.com/plaintextpackets/netprobe_lite#upgrading-between-versions) fixes the problem.
+
+        **Issues are public.** Remove passwords and public IP addresses from anything you paste.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What's going wrong?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Netprobe version
+      description: Run `git describe --tags` in your netprobe_lite folder. If that doesn't work, tell us roughly when you installed or last upgraded.
+      placeholder: v1.4.4
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: What are you running it on?
+      description: Your operating system or device, and anything you use to manage Docker.
+      placeholder: Ubuntu 24.04, Raspberry Pi 5, Synology with Container Manager, Portainer
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Run `docker compose logs --tail 50` in your netprobe_lite folder and paste the output. For speed test problems, add the last few lines of `logs/speedtest.log`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: Have you changed anything in .env or compose.yml?
+      description: Paste only the lines you changed.
+      render: text
