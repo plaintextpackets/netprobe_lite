@@ -36,12 +36,6 @@ class DnsServer:
 
 
 @dataclass(frozen=True)
-class SpeedTest:
-    enabled: bool = False
-    interval_seconds: float = 6 * 60 * 60
-
-
-@dataclass(frozen=True)
 class Weights: # Share of the score each measurement can take away
     loss: float = 0.6
     latency: float = 0.15
@@ -68,7 +62,6 @@ class Settings:
     )
     my_dns_server: DnsServer = DnsServer(MY_DNS_SERVER, "8.8.8.8") # The one that counts towards the score
     router: str | None = None
-    speed_test: SpeedTest = SpeedTest()
     weights: Weights = Weights()
     thresholds: Thresholds = Thresholds()
     source: str = "the defaults"
@@ -175,12 +168,6 @@ def check_router(value):
     value = check_text(value)
     if not is_ip(value, ipaddress.IPv4Address):
         raise Invalid(f"must be your router's IP address, such as 192.168.1.1, but it is {shown(value)}")
-    return value
-
-
-def check_switch(value):
-    if not isinstance(value, bool):
-        raise Invalid("must be true or false, without quotes")
     return value
 
 
@@ -319,10 +306,9 @@ def join(path, key):
 
 def read_config(path):
     reader = ConfigReader()
-    data = reader.group(parse_yaml(read_file(path)), "", ("sites", "dns", "router", "speed_test", "score"))
+    data = reader.group(parse_yaml(read_file(path)), "", ("sites", "dns", "router", "score"))
 
     dns = reader.group(data.get("dns"), "dns", ("test_site", "my_server", "servers"))
-    speed_test = reader.group(data.get("speed_test"), "speed_test", ("enabled", "interval_hours"))
     score = reader.group(data.get("score"), "score", ("weights", "thresholds"))
 
     if data.get("router") is None: # Optional, so it may be left empty
@@ -340,10 +326,6 @@ def read_config(path):
         dns_servers=config_dns_servers(reader, dns),
         my_dns_server=config_my_dns_server(reader, dns),
         router=reader.value(data, "", "router", check_router, None),
-        speed_test=SpeedTest(
-            enabled=reader.value(speed_test, "speed_test", "enabled", check_switch, False),
-            interval_seconds=reader.value(speed_test, "speed_test", "interval_hours", number(0.25, 168), 6) * 3600,
-        ),
         weights=weights,
         thresholds=reader.numbers(score, "score", "thresholds", DEFAULTS.thresholds, lambda name: number(0.1, 100 if name == "loss" else 10000)),
         source="config.yml",
@@ -416,7 +398,7 @@ V1_SETTINGS = (
     "SITES", "DNS_TEST_SITE",
     *(f"DNS_NAMESERVER_{n}{suffix}" for n in range(1, 5) for suffix in ("", "_IP")),
     *(f"{kind}_{field.name}" for kind in ("weight", "threshold") for field in fields(Weights)),
-    "SPEEDTEST_ENABLED", "SPEEDTEST_INTERVAL",
+    "SPEEDTEST_ENABLED", # Only to tell the user that it's gone
 )
 
 
@@ -489,12 +471,14 @@ def read_v1(path, environ):
         reader.value("DNS_NAMESERVER_4_IP", check_dns_address, DEFAULTS.my_dns_server.address),
     )
 
+    if reader.values.get("SPEEDTEST_ENABLED", "").lower() in ("true", "1", "t"): # The same values as in v1
+        reader.notes.append(f"Netprobe no longer has a speed test, so {reader.name('SPEEDTEST_ENABLED')} does nothing. Earlier results are kept.")
+
     settings = Settings(
         sites=v1_sites(reader),
         dns_test_site=reader.value("DNS_TEST_SITE", check_test_site, DEFAULTS.dns_test_site),
         dns_servers=v1_dns_servers(reader, mine),
         my_dns_server=mine,
-        speed_test=v1_speed_test(reader),
         weights=weights,
         thresholds=Thresholds(**{
             field.name: reader.value(f"threshold_{field.name}", v1_positive_number, field.default) for field in fields(Thresholds)
@@ -553,12 +537,3 @@ def v1_dns_servers(reader, mine):
             continue
         servers.append(DnsServer(name, address))
     return tuple(servers)
-
-
-def v1_speed_test(reader):
-    enabled = reader.values.get("SPEEDTEST_ENABLED", "").lower()
-    if enabled not in ("true", "1", "t"): # The same values as in v1
-        if enabled not in ("", "false", "0", "f", "no", "off"):
-            reader.notes.append(f'The speed test is off, because {reader.name("SPEEDTEST_ENABLED")} is "{enabled}". Set it to "True" to turn it on.')
-        return DEFAULTS.speed_test # The interval doesn't matter, so don't complain about it
-    return SpeedTest(True, reader.value("SPEEDTEST_INTERVAL", v1_positive_number, DEFAULTS.speed_test.interval_seconds))

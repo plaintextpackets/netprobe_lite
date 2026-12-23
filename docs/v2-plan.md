@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 14 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 14 are built, and steps 15 and 16 were dropped. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -48,7 +48,7 @@ How the upgrade works, settled in step 13:
 - One validated YAML file, `config.yml`. A mistake in it stops Netprobe with a message that says what to fix
 - If there is no `config.yml`, the old `.env` is used. The two are never mixed. With neither, the defaults apply
 - The old setting names also work as environment variables in the compose file, for Portainer users who can't easily add a file. They count as part of the old settings, so `config.yml` replaces them too. If a setting is in both, the compose file wins over `.env`, as in v1
-- An old `.env` that worked in v1 keeps working. Score weights that don't add up to 1 give a warning, and an enabled speed test keeps its interval
+- An old `.env` that worked in v1 keeps working. Score weights that don't add up to 1 give a warning. If the speed test was on, a note says that it's gone
 - Any number of sites and DNS servers. Each DNS server can have its own port, 53 by default (#56)
 - Default sites: google.com, cloudflare.com, facebook.com, microsoft.com, apple.com. They all answered pings when tested in December 2026, amazon.com didn't. Existing users keep their own list
 
@@ -93,7 +93,7 @@ How the score and `/metrics` work, settled in step 7:
 - When every site is down, the score is 0 and the `all` loss is 100% at once, as in v1. After a total outage ends, its lost pings lower the score until they are more than 60 seconds old
 - Without a DNS result, for example just after the computer slept, DNS takes nothing off the score. A failed lookup does, as in v1
 - New metrics: `Site_Up{target}` is 1 or 0. `DNS_Lookups_total{server}` and `DNS_Failures_total{server}` count since Netprobe started
-- `Speed_Stats` comes with the speed test in step 15
+- `Speed_Stats` doesn't exist in v2, as there is no speed test
 
 How web connections and blocked pings work, settled in step 8:
 
@@ -126,7 +126,6 @@ How the router ping works, settled in step 10:
 Optional:
 
 - Router ping, to tell home network problems from provider problems. Off until the user enters the router's address, as Docker can't reliably find it
-- Latency under load, measured during a speed test. Added only if the speed test passes its trial
 
 Rules:
 
@@ -134,17 +133,20 @@ Rules:
 - The score keeps the v1 formula. New measurements aren't part of it
 - The measurement decisions in `CLAUDE.md` still apply, including leaving out sites that are down when they are fewer than half
 
-Not included: traceroute hop counts, IPv6, Wi-Fi signal, modem statistics and public IP tracking.
+Not included: a speed test (see below), latency under load, traceroute hop counts, IPv6, Wi-Fi signal, modem statistics and public IP tracking.
 
-### Speed test
+### No speed test
 
-- Optional and off by default, about every 6 hours when enabled
-- Runs as a separate process with a timeout, so it can't disturb the probes
-- A failed test is recorded as failed, never as 0
-- Ping results taken during a test are marked and left out of the score
-- Not part of the score by default. #71 can be an opt-in later
-- LibreSpeed is the first provider to try, replacing `speedtest-cli`. Its command line tool is LGPL-3.0, so ship it as a separate program with its license
-- Trial before the beta: a week on several connections, including one above 1 Gbps. If it often fails or reads well below a manual test, remove the feature and recommend Speedtest Tracker
+v1's optional speed test isn't in v2. The maintainer dropped it on 23 December 2026, after LibreSpeed was built in and tried on a 1 Gbps connection:
+
+| Measured from | Download |
+|---|---|
+| Speedtest.net, by the maintainer | About 1 Gbps |
+| Windows, from a LibreSpeed server | 890 to 950 Mbps |
+| A container on the same computer, from the same server | 190 to 220 Mbps |
+| From Windows to a container on it, without internet | 185 Mbps |
+
+The network of Docker Desktop (4.28 on Windows 10) is the limit, so no program in a container can do better there. Many users have Windows or a Mac, and would blame Netprobe or their provider for the wrong numbers. Docker on Linux wasn't tried.
 
 ### Dashboard
 
@@ -152,7 +154,7 @@ Stays in Grafana, refreshes itself, and is arranged by the questions people ask:
 
 1. Is my internet OK now? A plain status with the score
 2. Where is the problem? Home network, provider, DNS and sites. Home network shows "Not set up" without a router address
-3. What is it good enough for? Video calls, gaming and streaming, labelled as estimates. Streaming needs the speed test
+3. What is it good enough for? Video calls and gaming, labelled as estimates
 4. What happened? A timeline of good, poor and down periods, and a list of outages with the likely cause
 5. Is there a pattern? Latency by hour and day
 6. Details: the v1 graphs, collapsed, with help text in tooltips
@@ -166,7 +168,7 @@ How the dashboard works, settled in step 12:
 - The list of outages is a metric, `Outage_Length{start,cause,state}`, for the latest 50. That needs no plugin, and starts and causes that are corrected later show up correctly
 - The page is one column on a phone, where the table must fit without scrolling sideways and the words must fit in their tiles
 - Current values always come from the last seconds. Grafana's last point on a line of 24 hours can be minutes old, and would show a healthy connection at the start of an outage
-- Streaming is left out until the speed test exists (step 16)
+- Streaming is left out, as it depends on the speed, which isn't measured
 - `tests/test_dashboard.py` checks that every query finds a metric, and that the words and limits on the page match the code
 
 A separate provider report covers 30 days: uptime, outages and worst hours.
@@ -239,8 +241,8 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ### Speed test
 
-15. LibreSpeed as a separate process, then the trial. The maintainer decides whether it stays
-16. If it stays: latency under load and the streaming rating
+15. Dropped: LibreSpeed as a separate process
+16. Dropped: latency under load and the streaming rating
 
 ### Release
 
@@ -256,4 +258,4 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 - Step 18: the README and the bug report form still describe v1. The upgrade guide links to `compose.yml` on `main`
 - Step 17: the release workflow for v2 has never run, and neither has the weekly rebuild. The beta is the first real test of the former
 - Step 18: set up the environment `rebuild` before `main` becomes the default branch, then start a rebuild by hand
-- Step 16: the upgrade guide says that v2 has no speed test yet
+- Docker Desktop loses some lookups at 8.8.8.8: 9 of 40 in a container and none of 40 from Windows at the same time. Two in a row count as a DNS outage, and 8.8.8.8 is the default for the user's own server, so v2 reports short outages that aren't real
