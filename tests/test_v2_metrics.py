@@ -9,6 +9,7 @@ from netprobe.dns_servers import Lookup, ServerReport
 from netprobe.metrics import Collector
 from netprobe.ping import DOWN_AFTER, Ping, SiteReport, calculate_stats
 from netprobe.settings import DEFAULTS
+from netprobe.web import Connection, WebReport
 
 NOW = 10_000.0
 MINUTE = 65 # Seconds ago at which the current results start
@@ -36,19 +37,30 @@ def dns(latency=20, my_latency=20):
 class Fake:
     def __init__(self, reports):
         self.report = lambda: reports
+        self.report_addresses = lambda: [site("1.1.1.1")]
         self.clock = lambda: NOW
 
 
-def families(sites, servers=None):
-    return list(Collector(DEFAULTS, Fake(sites), Fake(dns() if servers is None else servers)).collect())
+def families(sites, servers=None, web=()):
+    return list(Collector(DEFAULTS, Fake(sites), Fake(dns() if servers is None else servers), Fake(web)).collect())
 
 
-def collect(sites, servers=None):
-    return {(sample.name, *sample.labels.values()): sample.value for family in families(sites, servers) for sample in family.samples}
+def collect(sites, servers=None, web=()):
+    return {(sample.name, *sample.labels.values()): sample.value for family in families(sites, servers, web) for sample in family.samples}
 
 
-def score(sites):
-    return collect(sites)["Health_Stats",]
+def score(sites, web=()):
+    return collect(sites, web=web)["Health_Stats",]
+
+
+def web(name, *results):
+    """Web connections to a site: (seconds ago, whether it worked)."""
+    connections = tuple(Connection(NOW - ago, 50 if works else None, None if works else "timed out") for ago, works in results)
+    return WebReport(name, connections[-1] if connections else None, connections)
+
+
+WORKS = [(ago, True) for ago in range(295, 0, -10)]
+FAILS = [(ago, False) for ago in range(295, 0, -10)]
 
 
 HEALTHY = [site(name) for name in "abcde"]
@@ -90,7 +102,7 @@ def test_same_numbers_as_v1(v1, seed):
     for family in v1(sites, servers):
         for sample in family.samples:
             assert ours.pop((sample.name, *sample.labels.values())) == pytest.approx(sample.value, abs=1e-5)
-    assert {name for name, *_ in ours} <= {"Site_Up", "DNS_Lookups_total", "DNS_Failures_total"}
+    assert {name for name, *_ in ours} <= {"Site_Up", "Address_Up", "Ping_Blocked", "DNS_Lookups_total", "DNS_Failures_total"}
 
 
 def test_same_names_types_and_labels_as_v1(v1):
@@ -165,13 +177,99 @@ def test_pause_is_not_part_of_a_silence():
     assert collect(HEALTHY[1:] + [broken])["Network_Stats", "loss", "all"] > 0
 
 
+# Ping is blocked
+
+
+@pytest.mark.parametrize("seconds", [10, 11, 15, 30, 66, 300])
+def test_no_score_when_ping_is_blocked(seconds, caplog):
+    metrics = collect([site(name, silent=[(seconds, 0)]) for name in "abcde"], web=[web(name, *WORKS) for name in "abcde"])
+    assert ("Health_Stats",) not in metrics
+    assert ("Network_Stats", "loss", "all") not in metrics
+    assert (metrics["Ping_Blocked",], metrics["Site_Up", "a"], metrics["Web_Up", "a"]) == (1, 0, 1)
+    assert ("Network_Stats", "loss", "a") in metrics
+    assert "Ping seems to be blocked" in caplog.text
+
+
+def test_blocked_ping_is_logged_once(caplog):
+    caplog.set_level("INFO")
+    blocked = Fake([site("a", silent=[(300, 0)])]), Fake(dns()), Fake([web("a", *WORKS)])
+    collector = Collector(DEFAULTS, *blocked)
+    list(collector.collect())
+    list(collector.collect())
+    assert len(caplog.messages) == 1
+    collector.pinger = Fake(HEALTHY)
+    list(collector.collect())
+    assert caplog.messages[1:] == ["There is a score again"]
+
+
+@pytest.mark.parametrize("seconds", [6, 9]) # Blocked for so short that the sites don't count as down yet
+def test_score_does_not_drop_before_the_sites_count_as_down(seconds):
+    assert score([site(name, silent=[(seconds, 0)]) for name in "abcde"], [web(name, (seconds - 4, True)) for name in "abcde"]) == score(HEALTHY)
+
+
+def test_outage_with_failing_web_connections_scores_zero():
+    metrics = collect([site(name, silent=[(12, 0)]) for name in "abcde"], dns(None, None), [web(name, (20, True), (7, False)) for name in "abcde"])
+    assert (metrics["Health_Stats",], metrics["Ping_Blocked",], metrics["Web_Up", "a"]) == (0, 0, 0)
+
+
+def test_web_connections_from_before_the_outage_prove_nothing():
+    assert score([site(name, silent=[(12, 0)]) for name in "abcde"], [web(name, (13, True)) for name in "abcde"]) < 0.1
+
+
+def test_outage_while_ping_is_blocked():
+    metrics = collect([site(name, silent=[(200, 0)]) for name in "abcde"], web=[web(name, (50, True), (40, False)) for name in "abcde"])
+    assert (metrics["Network_Stats", "loss", "all"], metrics["Ping_Blocked",]) == (100, 0)
+
+
+def test_one_failed_connection_while_ping_is_blocked_is_not_an_outage():
+    metrics = collect([site(name, silent=[(200, 0)]) for name in "abcde"], web=[web("a", *FAILS), *(web(name, *WORKS) for name in "bcde")])
+    assert (("Health_Stats",) in metrics, metrics["Ping_Blocked",]) == (False, 1)
+
+
+def test_sites_that_block_ping_are_left_out_even_if_they_are_most():
+    metrics = collect(HEALTHY[:2] + [site(name, silent=[(300, 0)]) for name in "xyz"], web=[web(name, *WORKS) for name in "xyz"])
+    assert (metrics["Health_Stats",], metrics["Ping_Blocked",]) == (score(HEALTHY), 0)
+
+
+def test_sites_that_are_down_count_when_others_block_ping():
+    metrics = collect([site(name, silent=[(300, 0)]) for name in "abcde"], web=[web("a", *WORKS), web("b", *WORKS), *(web(name, *FAILS) for name in "cde")])
+    assert (metrics["Network_Stats", "loss", "all"], metrics["Ping_Blocked",]) == (100, 0)
+
+
+def test_time_with_ping_blocked_does_not_count_afterwards():
+    after = [site(name, silent=[(200, 20)]) for name in "abcde"]
+    assert score(after, [web(name, *WORKS) for name in "abcde"]) == score(HEALTHY)
+    just_after = collect([site(name, silent=[(200, 7)]) for name in "abcde"], web=[web(name, *WORKS) for name in "abcde"])
+    assert (("Health_Stats",) in just_after, just_after["Ping_Blocked",]) == (False, 1) # Too few pings to tell
+
+
+def test_only_the_outage_counts_when_ping_was_blocked_before_it():
+    # Blocked from 60 seconds ago, and the internet was down from about 45 to 10 seconds ago
+    results = [(55, True), (45, True), (35, False), (25, False), (15, False)]
+    metrics = collect([site(name, silent=[(60, 10)]) for name in "abcde"], web=[web(name, *results) for name in "abcde"])
+    assert metrics["Network_Stats", "loss", "all"] == pytest.approx(100 * 35 / 45) # 15 of the 60 pings are left out
+
+
+def test_site_that_blocks_ping_does_not_count_during_an_outage_of_others():
+    sites = [site("x", silent=[(300, 0)]), site("d"), *(site(name, silent=[(40, 20)]) for name in "abc")]
+    metrics = collect(sites, web=[web("x", *WORKS), *(web(name, *FAILS) for name in "abc")])
+    assert metrics["Network_Stats", "loss", "all"] == pytest.approx(100 * 20 * 3 / (60 * 4))
+
+
+def test_connection_that_waited_for_the_end_of_an_outage_does_not_hide_it():
+    # Started 1 second before the end, and completed after it
+    late = WebReport("a", None, (Connection(NOW - 21, 3000),))
+    sites = [site(name, silent=[(40, 20)]) for name in "abcde"]
+    assert collect(sites, web=[late] + [WebReport(name, None, late.connections) for name in "bcde"])["Network_Stats", "loss", "all"] == pytest.approx(100 / 3)
+
+
 # When there is nothing to report
 
 
 def test_nothing_is_reported_without_results():
     unknown = [SiteReport(name, None, None, None, None, None, ()) for name in "ab"]
     metrics = collect(unknown, [ServerReport(DEFAULTS.my_dns_server, None, 0, 0, None, ())])
-    assert metrics == {("DNS_Lookups_total", "My_DNS_Server"): 0, ("DNS_Failures_total", "My_DNS_Server"): 0}
+    assert metrics == {("Address_Up", "1.1.1.1"): 1, ("DNS_Lookups_total", "My_DNS_Server"): 0, ("DNS_Failures_total", "My_DNS_Server"): 0}
 
 
 def test_site_without_results_does_not_affect_the_score():
@@ -191,13 +289,18 @@ def test_only_my_own_dns_server_counts_towards_the_score():
 
 def test_new_metrics():
     metrics = collect(HEALTHY[:1])
-    assert metrics["Site_Up", "a"] == 1
+    assert (metrics["Site_Up", "a"], metrics["Address_Up", "1.1.1.1"]) == (1, 1)
+    connected = collect(HEALTHY[:1], web=[web("a", (5, True))])
+    assert (connected["Web_Up", "a"], connected["Web_Connection_Time", "a"]) == (1, 50)
+    failed = collect(HEALTHY[:1], web=[web("a", (5, False))])
+    assert failed["Web_Up", "a"] == 0
+    assert ("Web_Connection_Time", "a") not in failed
     assert (metrics["DNS_Lookups_total", "Google_DNS"], metrics["DNS_Failures_total", "Google_DNS"]) == (6, 1)
 
 
 def test_prometheus_text():
     registry = CollectorRegistry()
-    registry.register(Collector(DEFAULTS, Fake(HEALTHY[:1]), Fake(dns())))
+    registry.register(Collector(DEFAULTS, Fake(HEALTHY[:1]), Fake(dns()), Fake([web("a", (5, True))])))
     text = generate_latest(registry).decode()
     assert 'Network_Stats{target="a",type="loss"} 0.0' in text
     assert 'DNS_Stats{server="My_DNS_Server"} 20.0' in text

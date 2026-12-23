@@ -37,5 +37,6 @@ python tests/stack_check.py     # Real containers, simulates outages
 
 - A site that doesn't respond, or whose name can't be resolved, has 100% loss and no latency or jitter. It's never left out of the results.
 - If ping itself can't run, report nothing. That isn't an outage.
+- A site that doesn't answer pings but accepts a secure web connection isn't down: ping is blocked there. Leave it out of the score, and if no site is left, show no score (v2).
 - If fewer than half of the sites are down, leave them out of the score and the `all` averages, as the fault is most likely theirs. If half or more are down, count them all.
 - The speed test is optional, off by default, and must never affect the other measurements.

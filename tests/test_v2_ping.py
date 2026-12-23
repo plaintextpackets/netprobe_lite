@@ -4,7 +4,7 @@ import statistics
 
 import pytest
 
-from netprobe import ping
+from netprobe import jobs, ping
 from netprobe.icmp import PingUnavailable
 from netprobe.ping import Pinger
 
@@ -75,10 +75,10 @@ def network():
 
 
 class Run:
-    def __init__(self, network, *sites):
+    def __init__(self, network, *sites, addresses=()):
         self.network = network
         self.waiting = [] # (time, work) of lookups that take a while
-        self.pinger = Pinger(sites, network.open, network.find_addresses, self.start, network.clock, network.sleep)
+        self.pinger = Pinger(sites, addresses, network.open, network.find_addresses, self.start, network.clock, network.sleep)
 
     def start(self, work):
         name = next(site.name for site in self.pinger.sites if site.looking_up and site.name not in [n for _, n, _ in self.waiting])
@@ -95,7 +95,7 @@ class Run:
 
 @pytest.fixture
 def run(network):
-    return lambda *sites: Run(network, *sites)
+    return lambda *sites, **options: Run(network, *sites, **options)
 
 
 def cut(start, end, delay=0.02):
@@ -404,8 +404,17 @@ def test_single_pings_are_kept_for_5_minutes_and_then_forgotten(network, run):
     assert statistics.fmean(p.sent for p in report.pings) == pytest.approx(START + 850, abs=2)
 
 
+def test_addresses_are_pinged_but_kept_apart_from_the_sites(network, run):
+    network.delays = {"10.0.0.1": 0.02}
+    pinger = run("10.0.0.2", addresses=["10.0.0.1"])
+    pinger.until(30)
+    assert [(report.site, report.down) for report in pinger.pinger.report()] == [("10.0.0.2", True)]
+    assert [(report.site, report.down) for report in pinger.pinger.report_addresses()] == [("10.0.0.1", False)]
+    assert network.looked_up == []
+
+
 def test_lookup_threads_do_not_block_stopping(monkeypatch):
     started = []
-    monkeypatch.setattr(ping.threading, "Thread", lambda target, daemon: started.append(daemon) or type("T", (), {"start": lambda self: None})())
-    ping.start_thread(None)
+    monkeypatch.setattr(jobs.threading, "Thread", lambda target, daemon: started.append(daemon) or type("T", (), {"start": lambda self: None})())
+    jobs.start_thread(None)
     assert started == [True]
