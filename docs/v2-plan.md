@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 13 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 14 are built, except for removing the v1 files. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -196,6 +196,17 @@ How the report works, settled in step 12:
 - Publish only from a version tag, after the maintainer approves
 - Weekly image rebuild and Dependabot. GitHub only runs scheduled workflows from the default branch, so after the switch `main` must also rebuild v1. It also turns them off after 60 days without repo activity, so failures to run need an alert
 
+How releases work, settled in step 14:
+
+- [releasing.md](releasing.md) has the instructions, and the settings that the maintainer makes on GitHub
+- A `v2.` tag publishes the exact version, and also `:2` if it is the newest one that isn't a beta. The release workflow on `next` can't publish v1 or `:latest`. v1 is still released from `master`, which has its own
+- New versions always need the maintainer's approval. The maintainer chose to let weekly rebuilds of released versions publish without it, after the container tests
+- A rebuild uses the code of the newest tag, and only replaces `:latest` and `:2`. Exact versions stay as they were
+- The vulnerability scan comes after publishing a rebuild. An image with some fixes is better than last week's with none
+- A failed rebuild opens an issue. A rebuild that GitHub has turned off can't report itself, so an outside monitoring service can be used for that. It is optional
+- Dependabot opens weekly pull requests for `main`, and for v1 on `master` without new major versions
+- Until `main` is the default branch, neither rebuilds nor Dependabot run
+
 ## Order of work
 
 Each step is one small pull request into `next` with its own tests, unless it says otherwise. v1.4.4 is done.
@@ -239,5 +250,7 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
-- Step 14: when to delete the v1 files from `next` and give v2's their normal names. `tests/upgrade_check.py` needs v1's files, and the guide links to `compose.yml` on `main`
+- Before the first beta: delete the v1 files from `next` and give v2's their normal names, in a pull request of its own. Change them in `release.yml` and `rebuild.yml` too, but v1's names stay in the latter. `tests/upgrade_check.py` needs v1's files, and the guide links to `compose.yml` on `main`
+- Step 17: the release workflow for v2 has never run, and neither has the weekly rebuild. The beta is the first real test of the former
+- Step 18: set up the environment `rebuild` before `main` becomes the default branch, then start a rebuild by hand
 - Step 16: the upgrade guide says that v2 has no speed test yet
