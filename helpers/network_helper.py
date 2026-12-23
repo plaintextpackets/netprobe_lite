@@ -1,5 +1,6 @@
 # Network tests
 import os
+import random
 import re
 import subprocess
 import json
@@ -9,6 +10,7 @@ import speedtest
 
 PING_INTERVAL = 0.1 # Seconds between pings
 DNS_TIMEOUT = 5 # Seconds before a DNS query is treated as failed
+DNS_PORTS = range(20000,32768) # Ports to send DNS queries from. Linux doesn't give these to other programs by itself
 
 SITE_DOWN = {"latency":None,"loss":100.0,"jitter":None} # No replies, so there is no latency or jitter to report
 
@@ -44,6 +46,7 @@ class NetworkCollector(object): # Main network collection class
         self.dns_test_site = dns_test_site # Site used to test DNS response times
         self.nameservers = []
         self.nameservers = nameservers_external
+        self.dns_ports = random.sample(DNS_PORTS,len(self.nameservers)) # The port to send from, for each nameserver
         self.ping_timeout = max(60,count * PING_INTERVAL + 30) # Allows for slow name lookups during an outage
         self.max_duration = self.ping_timeout + DNS_TIMEOUT # Longest time one collection can take
 
@@ -71,8 +74,12 @@ class NetworkCollector(object): # Main network collection class
 
         return True
 
-    def dnstest(self,site,nameserver):
-        
+    def dnstest(self,site,number):
+
+        # Queries to a nameserver are always sent from the same port. Docker Desktop stops delivering replies to a port
+        # that was used once and then not for some minutes, so with a new port each time, more and more queries would fail
+
+        nameserver = self.nameservers[number]
         my_resolver = dns.resolver.Resolver(configure=False)
 
         server = [] # Resolver needs a list
@@ -85,7 +92,7 @@ class NetworkCollector(object): # Main network collection class
             my_resolver.timeout = DNS_TIMEOUT
             my_resolver.lifetime = DNS_TIMEOUT
 
-            answers = my_resolver.resolve(site,'A')
+            answers = my_resolver.resolve(site,'A',source_port=self.dns_ports[number])
 
             dns_latency = round(answers.response.time * 1000,2)
 
@@ -108,6 +115,9 @@ class NetworkCollector(object): # Main network collection class
             }
             
             self.dnsstats.append(dnsdata)
+
+            # In case it's the port that doesn't work
+            self.dns_ports[number] = random.choice([port for port in DNS_PORTS if port not in self.dns_ports])
 
         return True
 
@@ -132,8 +142,8 @@ class NetworkCollector(object): # Main network collection class
         # Create threads, start them
         threads = []            
 
-        for item in self.nameservers:
-            s = Thread(target=self.dnstest, args=(self.dns_test_site,item,))
+        for number in range(len(self.nameservers)):
+            s = Thread(target=self.dnstest, args=(self.dns_test_site,number,))
             threads.append(s)
             s.start()            
 
