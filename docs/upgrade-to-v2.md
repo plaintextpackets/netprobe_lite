@@ -4,6 +4,17 @@ Your history, your Grafana login, your own dashboards and the settings in `.env`
 
 v2 needs only one file, `compose.yml`, as the code is now inside the Docker image. It runs three containers instead of six.
 
+## Try the beta
+
+v2 isn't finished. Follow the steps below, with two differences:
+
+- In step 3, download the [compose.yml of the beta](https://raw.githubusercontent.com/plaintextpackets/netprobe_lite/v2.0.0-beta.1/compose.yml)
+- In step 4, also change the line `image: plaintextpackets/netprobe:2` to `image: plaintextpackets/netprobe:2.0.0-beta.1`
+
+You don't get newer versions by yourself. Enter the new version in the same line when there is one, or `2` once v2 is released.
+
+You can also try it without v1, in an empty folder on another computer.
+
 ## Before you start
 
 **Have you changed `compose.yml`?** Then you need to make the same changes in the new file, in step 4:
