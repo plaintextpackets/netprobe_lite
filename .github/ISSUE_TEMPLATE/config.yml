@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/plaintextpackets/netprobe_lite/security/advisories/new
+    about: Please report security problems privately, not in a public issue.
