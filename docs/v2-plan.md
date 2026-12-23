@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 5 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 6 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -52,6 +52,15 @@ How pings work, settled in step 5:
 - A name that the DNS server answers with 0.0.0.0, as ad blockers do, counts as not found. Pinging that address would reach Netprobe's own container
 - After a pause of more than 5 seconds, such as the computer sleeping, the time in between is unknown and not an outage. Each site is neither up nor down until it replies, or doesn't for 10 seconds
 - Each ping is kept in memory for 5 minutes, for steps 7 and 9
+
+How DNS tests work, settled in step 6:
+
+- Each server is asked for the test site's address every 10 seconds, without holding up the other servers or the pings. v1 asked about every 35 seconds, so a short DNS outage could be missed
+- As in v1, a lookup fails if there is no usable answer within 5 seconds, there is no second attempt, and the result is always the latest lookup. A name that doesn't exist counts as a failure too
+- Total and failed lookups are counted per server since Netprobe started. Step 7 publishes them as a new metric, and turns a failed lookup into 5000 in `DNS_Stats`
+- Whether the server answered at all is kept, for step 9. A router that answers with an error can be reached, so the fault is further away
+- If Netprobe's own computer refuses to do the lookup, or was asleep, nothing is reported
+- Each lookup is kept in memory for 5 minutes
 
 Optional:
 
