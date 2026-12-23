@@ -12,7 +12,7 @@
       "icon": "dashboard",
       "tooltip": "",
       "asDropdown": false,
-      "includeVars": false,
+      "includeVars": true,
       "keepTime": false,
       "tags": [],
       "targetBlank": false
@@ -48,7 +48,7 @@
       "description": "Uptime: the share of the measured time without an outage, whatever its cause.\nOutages: those of 10 seconds or more.\nDowntime: all outages together, in hours, minutes and seconds.\nMeasured: how much of the 30 days Netprobe could measure. The rest, for example when it wasn't running, counts neither as up nor as down.",
       "datasource": {
         "type": "prometheus",
-        "uid": "PBFA97CFB590B2093"
+        "uid": "${datasource}"
       },
       "gridPos": {
         "x": 5,
@@ -60,7 +60,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "100 * (1 - sum(Report_Time_Down) / sum(Report_Measured_Time))",
@@ -72,7 +72,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "sum(Report_Outages)",
@@ -84,7 +84,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "sum(Report_Time_Down)",
@@ -96,7 +96,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "sum(Report_Measured_Time) / 86400",
@@ -208,7 +208,7 @@
       "description": "What each cause means is explained below.",
       "datasource": {
         "type": "prometheus",
-        "uid": "PBFA97CFB590B2093"
+        "uid": "${datasource}"
       },
       "gridPos": {
         "x": 5,
@@ -220,7 +220,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "Report_Outages",
@@ -233,7 +233,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "Report_Time_Down",
@@ -246,7 +246,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "Report_Longest_Outage",
@@ -438,7 +438,7 @@
       "description": "At most 50. The length is in hours, minutes and seconds.\n\n≈ means that the length is uncertain, as Netprobe wasn't running at the start or the end.",
       "datasource": {
         "type": "prometheus",
-        "uid": "PBFA97CFB590B2093"
+        "uid": "${datasource}"
       },
       "gridPos": {
         "x": 5,
@@ -450,7 +450,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "Outage_Length",
@@ -669,7 +669,7 @@
       "description": "The average for each hour of the day, outages left out. Higher bars in the evening often mean that the provider's network is busy then.",
       "datasource": {
         "type": "prometheus",
-        "uid": "PBFA97CFB590B2093"
+        "uid": "${datasource}"
       },
       "gridPos": {
         "x": 5,
@@ -681,7 +681,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "sum(avg_over_time((Network_Stats{type=\"latency\",target=\"all\"} unless on() (min_over_time(Internet_Up[2m] offset -30s) == 0 or Health_Stats == 0))[1h:1m] offset -1h))",
@@ -778,7 +778,7 @@
       "description": "The average for each hour of the day, outages left out. Higher bars in the evening often mean that the provider's network is busy then.",
       "datasource": {
         "type": "prometheus",
-        "uid": "PBFA97CFB590B2093"
+        "uid": "${datasource}"
       },
       "gridPos": {
         "x": 5,
@@ -790,7 +790,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "sum(avg_over_time((Network_Stats{type=\"loss\",target=\"all\"} unless on() (min_over_time(Internet_Up[2m] offset -30s) == 0 or Health_Stats == 0))[1h:1m] offset -1h))",
@@ -887,7 +887,7 @@
       "description": "The 10 hours with the lowest average score.",
       "datasource": {
         "type": "prometheus",
-        "uid": "PBFA97CFB590B2093"
+        "uid": "${datasource}"
       },
       "gridPos": {
         "x": 5,
@@ -899,7 +899,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "sum(avg_over_time((Health_Stats unless on() (min_over_time(Internet_Up[2m] offset -30s) == 0 or Health_Stats == 0))[1h:1m] offset -1h)) * 100",
@@ -912,7 +912,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "sum(avg_over_time((Network_Stats{type=\"loss\",target=\"all\"} unless on() (min_over_time(Internet_Up[2m] offset -30s) == 0 or Health_Stats == 0))[1h:1m] offset -1h))",
@@ -925,7 +925,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "sum(avg_over_time((Network_Stats{type=\"latency\",target=\"all\"} unless on() (min_over_time(Internet_Up[2m] offset -30s) == 0 or Health_Stats == 0))[1h:1m] offset -1h))",
@@ -1102,7 +1102,19 @@
   "schemaVersion": 39,
   "tags": [],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {
+          "text": "Prometheus",
+          "value": "PBFA97CFB590B2093"
+        },
+        "hide": 2
+      }
+    ]
   },
   "time": {
     "from": "now-30d",

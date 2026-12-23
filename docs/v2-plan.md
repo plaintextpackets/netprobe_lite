@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 12 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 13 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -32,6 +32,16 @@ How the image and compose file work, settled in step 11:
 - The image isn't pulled on every `docker compose up`, as it was in v1. Updating is `docker compose pull` and `docker compose up -d`
 - Prometheus and Grafana have no fixed version, as in v1. An older Grafana can't be relied on to open the data of a newer one
 - `tests/stack_check_v2.py` installs v2 in an empty folder, simulates outages and checks Prometheus and Grafana. CI runs it for every pull request
+
+How the upgrade works, settled in step 13:
+
+- [upgrade-to-v2.md](upgrade-to-v2.md) is the guide: stop v1, keep its `compose.yml` under another name, download the new one, and start it in the same folder
+- v1's Redis, speed test and presentation containers keep running if v1 isn't stopped first, and the speed test keeps using data. The guide therefore has both `docker compose down` and `--remove-orphans`, and either one is enough
+- Going back works too, even to the Prometheus and Grafana versions of early 2024. But v1 deletes everything older than 30 days, and v2 everything older than a year, unless the user changes that before starting. The guide says so
+- The dashboards find their data source through a hidden variable, instead of having the bundled one's ID in them. In someone's own Grafana, every panel was empty
+- The address of Docker's gateway can change in an upgrade. People with Pi-hole on the same computer may have entered it as their DNS server
+- Installs from before v1.2.1 have the folder's name in their volume names. The guide explains how to keep using those. That, Portainer and real folders on Linux haven't been tried
+- `tests/upgrade_check.py` upgrades v1 with the versions of early 2024, goes back, and upgrades again without stopping v1 first. It checks the history, a changed password, the user's own dashboard and an edited `.env`. CI runs it for every pull request
 
 ### Settings
 
@@ -229,5 +239,5 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
-- Step 13: what happens to v1's Redis, speed test and presentation containers in an upgrade. They keep running unless the user adds `--remove-orphans`
-- Step 14: when to delete the v1 files from `next` and give v2's their normal names
+- Step 14: when to delete the v1 files from `next` and give v2's their normal names. `tests/upgrade_check.py` needs v1's files, and the guide links to `compose.yml` on `main`
+- Step 16: the upgrade guide says that v2 has no speed test yet

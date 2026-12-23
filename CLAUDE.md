@@ -23,9 +23,10 @@ python tests/stack_check.py     # Real containers, simulates outages
 # The same for v2
 docker build -t plaintextpackets/netprobe:test-v2 -f Dockerfile.v2 .
 python tests/stack_check_v2.py
+python tests/upgrade_check.py    # From v1 to v2 and back
 ```
 
-Both stack checks use their own project and container names, so they can run alongside a real install.
+These checks use their own project and container names, so they can run alongside a real install. The two for v2 share theirs, so run them one after the other.
 
 ## Rules
 
