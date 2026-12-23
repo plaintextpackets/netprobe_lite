@@ -29,6 +29,13 @@ import base64, sys, urllib.request as u
 request = u.Request(sys.argv[1], headers={"Authorization": "Basic " + base64.b64encode(b"admin:admin").decode()} if "grafana" in sys.argv[1] else {})
 print(u.urlopen(request, timeout=10).read().decode())
 """
+SPEED_TEST = """
+from netprobe.speed_test import Failed, measure
+try:
+    print(measure())
+except Failed as error:
+    print("Failed:", error)
+"""
 QUERY = "query?query="
 
 
@@ -104,6 +111,11 @@ def check(stack):
         lambda: stack.fetch_json(f"http://grafana:3000/api/datasources/proxy/uid/PBFA97CFB590B2093/api/v1/{QUERY}Health_Stats"),
         lambda answer: answer["data"]["result"],
     )
+
+    result = stack.compose("exec", "-T", "netprobe", "python", "-c", SPEED_TEST)
+    assert result.startswith("Failed:") and "librespeed.org" in result, f"The speed test should look for a server and fail: {result}"
+    assert "Lesser" in stack.compose("exec", "-T", "netprobe", "sh", "-c", "cd /opt/librespeed && head -5 LICENSE && test -s GPL-3 && test -s SOURCE.txt").title()
+    print("PASS  The speed test program starts, and fails cleanly without internet", flush=True)
 
     stack.compose("stop", "--timeout", "1", "target-c")
     wait_for(

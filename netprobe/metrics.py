@@ -13,6 +13,7 @@ from netprobe.outages import CAUSES, to_text
 from netprobe.ratings import rate_activities, rate_areas, rate_connection
 from netprobe.report import DAYS
 from netprobe.score import health_score, summarize
+from netprobe.speed_test import may_be_load, under_load
 
 log = logging.getLogger(__name__)
 
@@ -22,14 +23,15 @@ LISTED_OUTAGES = 50 # The latest ones
 
 
 class Collector:
-    def __init__(self, settings, pinger, dns_tester, web_tester, outages, wall_time=time.time):
+    def __init__(self, settings, pinger, dns_tester, web_tester, outages, speed_tester, wall_time=time.time):
         self.settings, self.pinger, self.dns_tester, self.web_tester = settings, pinger, dns_tester, web_tester
-        self.outages, self.wall_time = outages, wall_time
+        self.outages, self.speed_tester, self.wall_time = outages, speed_tester, wall_time
         self.was_blocked = False
 
     def collect(self):
         sites, servers, web = self.pinger.report(), self.dns_tester.report(), self.web_tester.report()
-        summary, blocked = summarize(sites, web, self.pinger.clock())
+        now, loads = self.pinger.clock(), self.speed_tester.report_loads()
+        summary, blocked = summarize(sites, web, now, loads)
         self.log_blocked(blocked)
 
         network = GaugeMetricFamily("Network_Stats", "Network statistics for latency and loss from the probe to the destination", labels=["type", "target"])
@@ -84,7 +86,8 @@ class Collector:
                 latency = FAILED_LOOKUP if report.latest.latency is None else report.latest.latency
                 dns.add_metric([name], latency)
                 if name == self.settings.my_dns_server.name: # The only one that counts towards the score
-                    my_dns_latency = latency
+                    quiet = [lookup for lookup in report.lookups if not under_load(loads, lookup.time)] if loads else []
+                    my_dns_latency = latency if not quiet else FAILED_LOOKUP if quiet[-1].latency is None else quiet[-1].latency
         yield dns
         yield lookups
         yield failures
@@ -129,7 +132,7 @@ class Collector:
         if connection is not None:
             yield GaugeMetricFamily("Connection_Status", "0 is down, 1 is poor, 2 is good, 3 is working but not measured as ping is blocked", value=connection)
         connected = {report.site for report in web if report.latest and not report.latest.error}
-        down = [site.down and site.site not in connected for site in sites]
+        down = [site.down and site.site not in connected and not may_be_load(loads, site.since, now) for site in sites]
         areas = GaugeMetricFamily("Area_Status", "Where a problem is: 0 is a problem, 1 is slow, 2 is fine, 3 is unknown, 4 is not set up", labels=["area"])
         for name, value in rate_areas(status, connection, router, my_dns_latency, down, summary, self.settings).items():
             areas.add_metric([name], value)
@@ -138,6 +141,24 @@ class Collector:
         for name, value in rate_activities(connection, summary).items():
             activities.add_metric([name], value)
         yield activities
+
+        if self.settings.speed_test.enabled:
+            yield from self.collect_speed()
+
+    def collect_speed(self):
+        latest, running, total, failed = self.speed_tester.report()
+        yield GaugeMetricFamily("Speed_Test_Running", "1 while a speed test runs, which slows down pings and lookups", value=int(running))
+        yield CounterMetricFamily("Speed_Tests", "Speed tests since Netprobe started", value=total)
+        yield CounterMetricFamily("Speed_Test_Failures", "Failed speed tests since Netprobe started", value=failed)
+        if not latest:
+            return
+        yield GaugeMetricFamily("Speed_Test_Time", "When the latest speed test ended, in seconds since 1970", value=latest.time)
+        yield GaugeMetricFamily("Speed_Test_Success", "1 if the latest speed test worked, 0 if it failed", value=int(not latest.failed))
+        if not latest.failed:
+            speed = GaugeMetricFamily("Speed_Stats", "Result of the latest speed test in bits per second", labels=["direction"])
+            for direction in ("download", "upload"):
+                speed.add_metric([direction], getattr(latest, direction))
+            yield speed
 
     def log_blocked(self, blocked):
         if blocked and not self.was_blocked:

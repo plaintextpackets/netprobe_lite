@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 
 from netprobe.icmp import clock
 from netprobe.report import add_up
+from netprobe.speed_test import may_be_load
 
 log = logging.getLogger(__name__)
 
@@ -126,7 +127,8 @@ def long_enough(unknown):
 class OutageWatcher:
     """Call step() over and over from one thread. It never waits. report() can be called from any thread."""
 
-    def __init__(self, pinger, dns_tester, web_tester, my_dns_server, storage, clock=clock, wall_time=time.time):
+    def __init__(self, pinger, dns_tester, web_tester, my_dns_server, storage, clock=clock, wall_time=time.time, report_loads=tuple):
+        self.report_loads = report_loads # When speed tests were running
         self.pinger, self.dns_tester, self.web_tester, self.my_dns_server = pinger, dns_tester, web_tester, my_dns_server
         self.storage, self.clock, self.wall_time = storage, clock, wall_time
         self.lock = threading.Lock()
@@ -160,7 +162,11 @@ class OutageWatcher:
         connections = {report.site: report.connections for report in self.web_tester.report()}
         dns = next(report for report in self.dns_tester.report() if report.server == self.my_dns_server)
         router = self.pinger.report_router(with_pings=False)
-        status = find_status(sites, connections, self.pinger.report_addresses(with_pings=False), router, dns, self.connection_bad_until)
+        loads = self.report_loads()
+        ignore_dns_before = max([self.connection_bad_until, *(load.end for load in loads if load.end is not None)])
+        status = find_status(sites, connections, self.pinger.report_addresses(with_pings=False), router, dns, ignore_dns_before)
+        if status and status.cause and not self.current and may_be_load(loads, status.since, now):
+            status = Status(None) # If it's real, it is noted a little later, with the right start
         self.check_router(router, status)
         with self.lock:
             self.update(status, now)

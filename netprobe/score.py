@@ -7,12 +7,15 @@ answering at all while most of the other sites were.
 
 A site that doesn't answer pings but accepts a web connection isn't down. Ping is blocked there,
 so its lost pings are left out too. If that leaves nothing to go on, there is no score.
+
+Pings during a speed test are left out as well. Older ones take their place, so the score stays as it was.
 """
 
 import math
 from dataclasses import dataclass
 
-from netprobe.ping import DOWN_AFTER, INTERVAL, MIN_PINGS, PAUSE, REPLY_WAIT, decided_pings, statistics_of
+from netprobe.ping import DOWN_AFTER, INTERVAL, MIN_PINGS, PAUSE, REPLY_WAIT, WINDOW, decided_pings, statistics_of
+from netprobe.speed_test import SETTLE, may_be_load, under_load
 
 
 @dataclass(frozen=True)
@@ -67,8 +70,22 @@ def worked_without_ping(silence, connections, time):
     return next((connection for connection in during if connection.time >= time), during[-1]).error is None
 
 
-def summarize(reports, web_reports, now):
-    """The `all` averages, and whether ping is blocked. The averages are None if there is nothing to base them on."""
+def pings_without_load(pings, now, loads):
+    """The latest 60 seconds of pings that had their full time to be answered, without the time of speed tests."""
+    end = now - REPLY_WAIT
+    start = end - WINDOW
+    for load in reversed(loads):
+        load_end = end if load.end is None else min(load.end + SETTLE, end)
+        if load_end > max(start, load.start):
+            start -= load_end - load.start
+    return [ping for ping in pings if start < ping.sent <= end and not under_load(loads, ping.sent)]
+
+
+def summarize(reports, web_reports, now, loads=()):
+    """The `all` averages, and whether ping is blocked. The averages are None if there is nothing to base them on.
+
+    `loads` are the times of speed tests.
+    """
     reports = [report for report in reports if report.stats]
     if not reports:
         return None, None
@@ -84,13 +101,13 @@ def summarize(reports, web_reports, now):
     def most_are_up(time):
         return 2 * sum(is_down(site, time) for site in silences) < len(reports)
 
-    if all(report.down for report in reports): # Known at once, although the last 60 seconds still have replies
+    if all(report.down and not may_be_load(loads, report.since, now) for report in reports): # Known at once, although the last 60 seconds still have replies
         return (None, True) if most_are_up(now) else (Summary(100, None, None), False)
 
     results = []
     for report in reports:
         counted = [
-            ping for ping in decided_pings(report.pings, now)
+            ping for ping in (pings_without_load(report.pings, now, loads) if loads else decided_pings(report.pings, now))
             if ping.answered or not is_silent(report.site, ping.sent)
             or is_down(report.site, ping.sent) and not most_are_up(ping.sent)
         ]

@@ -40,7 +40,13 @@ dns:
 # If the router doesn't answer pings, this doesn't work. The log tells you so
 # router: 192.168.1.1
 
-# Measures download and upload speed. Each test uses a lot of data, so be careful on a metered connection
+# Measures download and upload speed with LibreSpeed. Off unless you change false to true
+# Every test uses a lot of data, so don't turn this on if you pay for data or have a limit:
+#   100 Mbps down and up: about 0.25 GB per test, or 30 GB a month with a test every 6 hours
+#   1000 Mbps down and up: about 2.5 GB per test, or 300 GB a month
+# For about half a minute, a test also slows down everything else on your connection
+# On Windows and Mac, Docker Desktop can limit the measured speed, sometimes to a fraction of the real one
+# Compare the first result with a speed test in your browser. If it's much lower, leave this off
 speed_test:
   enabled: false
   interval_hours: 6 # From 0.25 (15 minutes) to 168 (a week)

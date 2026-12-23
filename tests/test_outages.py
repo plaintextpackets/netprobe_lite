@@ -7,6 +7,7 @@ from netprobe.dns_servers import Lookup, ServerReport
 from netprobe.outages import CAUSES, OutageWatcher, down_since, find_status
 from netprobe.ping import SiteReport
 from netprobe.settings import DnsServer
+from netprobe.speed_test import Load
 from netprobe.storage import Storage
 from netprobe.web import Connection, WebReport
 
@@ -134,7 +135,8 @@ class Run:
         self.now, self.date = BOOT, date # They go on together, but the date can also be changed
         self.sites, self.addresses, self.lookups, self.router = [site("a", None)], (DOWN,), dns(), None
         self.storage = Storage(folder, start=lambda work: work())
-        self.watcher = OutageWatcher(self, self, self, MINE, self.storage, lambda: self.now, lambda: self.date)
+        self.loads = ()
+        self.watcher = OutageWatcher(self, self, self, MINE, self.storage, lambda: self.now, lambda: self.date, lambda: self.loads)
 
     def report(self, with_pings=None): # Stands in for all three testers
         return self.sites if with_pings is False else [self.lookups, WebReport("other", None, ())]
@@ -188,6 +190,40 @@ def test_outage_from_start_to_end(tmp_path, caplog):
     assert run.unknown == []
     messages = [message for message in caplog.messages if "utage" in message and "folder" not in message]
     assert len(messages) == 2 and messages[1] == "The outage is over after 60 seconds. The likely cause: nothing on the internet can be reached"
+
+
+def test_trouble_caused_by_a_speed_test_is_not_an_outage(tmp_path):
+    run = Run(tmp_path)
+    run.for_(100, "up")
+    run.loads = (Load(run.now),)
+    run.for_(5)
+    run.for_(18, "down")
+    run.loads = (Load(BOOT + 100, run.now),)
+    run.for_(3)
+    run.for_(60, "up")
+    assert run.outages == [] and run.unknown == []
+
+
+def test_outage_that_starts_during_a_speed_test_is_found_a_little_later(tmp_path):
+    run = Run(tmp_path)
+    run.for_(100, "up")
+    run.loads = (Load(run.now),)
+    run.for_(5)
+    run.for_(29, "down")
+    assert run.outages == []
+    run.for_(2)
+    assert run.outages == [(105, None, "connection", True, True)]
+
+
+def test_failed_lookups_during_a_speed_test_are_not_an_outage(tmp_path):
+    run = Run(tmp_path)
+    run.for_(100, "up")
+    run.lookups = dns((BOOT + 90, True), (BOOT + 100, False), (BOOT + 110, False))
+    run.loads = (Load(BOOT + 98),)
+    run.for_(15)
+    run.loads = (Load(BOOT + 98, BOOT + 115),)
+    run.for_(30)
+    assert run.outages == []
 
 
 def test_the_most_serious_cause_counts(tmp_path):

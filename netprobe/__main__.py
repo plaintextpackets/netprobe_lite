@@ -12,6 +12,7 @@ from netprobe.metrics import PORT, Collector
 from netprobe.outages import OutageWatcher
 from netprobe.ping import ADDRESSES, Pinger
 from netprobe.settings import load_or_stop
+from netprobe.speed_test import SpeedTester
 from netprobe.stack import set_ready, write_files
 from netprobe.storage import Storage
 from netprobe.web import WebTester
@@ -19,20 +20,21 @@ from netprobe.web import WebTester
 log = logging.getLogger("netprobe")
 
 
-def run(pinger, dns_tester, web_tester, outages, stop):
+def run(pinger, dns_tester, web_tester, outages, speed_tester, stop):
     try:
         while not stop.is_set():
             pinger.step() # Waits for up to half a second
             dns_tester.step()
             web_tester.step()
             outages.step()
+            speed_tester.step(outages.status)
     finally:
         outages.close()
         pinger.close()
 
 
-def serve(settings, pinger, dns_tester, web_tester, outages):
-    REGISTRY.register(Collector(settings, pinger, dns_tester, web_tester, outages))
+def serve(settings, pinger, dns_tester, web_tester, outages, speed_tester):
+    REGISTRY.register(Collector(settings, pinger, dns_tester, web_tester, outages, speed_tester))
     try:
         start_http_server(PORT)
     except OSError as error:
@@ -56,10 +58,12 @@ def main(folder="."):
     pinger = Pinger(settings.sites, ADDRESSES, settings.router)
     dns_tester = DnsTester(settings.dns_test_site, settings.all_dns_servers)
     web_tester = WebTester(pinger.sites)
-    outages = OutageWatcher(pinger, dns_tester, web_tester, settings.my_dns_server, Storage())
-    serve(settings, pinger, dns_tester, web_tester, outages)
+    storage = Storage()
+    speed_tester = SpeedTester(settings.speed_test, storage)
+    outages = OutageWatcher(pinger, dns_tester, web_tester, settings.my_dns_server, storage, report_loads=speed_tester.report_loads)
+    serve(settings, pinger, dns_tester, web_tester, outages, speed_tester)
     set_ready(write_files())
-    run(pinger, dns_tester, web_tester, outages, stop)
+    run(pinger, dns_tester, web_tester, outages, speed_tester, stop)
     log.info("Stopped")
 
 

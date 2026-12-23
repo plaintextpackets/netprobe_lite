@@ -55,7 +55,7 @@ Netprobe is at the same address as before, with the same user name and password.
 - To update from now on, run `docker compose pull` and `docker compose up -d`. You don't need `git pull` any more
 - Your `.env` keeps working. For new settings, such as your router's address, use a `config.yml` instead. Once there is one, `.env` is ignored, so copy your own values to it. [config.example.yml](../config.example.yml) explains every setting
 - The graphs continue with your history from v1. The list of outages and the uptime in the provider report start with v2
-- There is no speed test in v2 yet. Old results are kept
+- The speed test uses LibreSpeed instead of speedtest.net, so results can differ from the old ones, which are kept. On Windows and Mac, Docker Desktop can make them much too low. If it was on, it stays on. It runs as part of Netprobe, without a container of its own
 
 ## Data in your own folders
 

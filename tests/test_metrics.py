@@ -1,4 +1,5 @@
 import random
+from dataclasses import replace
 
 import pytest
 from prometheus_client import CollectorRegistry, generate_latest
@@ -8,7 +9,8 @@ from netprobe.metrics import Collector
 from netprobe.outages import Outage, Status
 from netprobe.ping import DOWN_AFTER, Ping, SiteReport, calculate_stats
 from netprobe.report import Totals
-from netprobe.settings import DEFAULTS
+from netprobe.settings import DEFAULTS, SpeedTest
+from netprobe.speed_test import Load, Result
 from netprobe.web import Connection, WebReport
 from tests.v1_metrics import netprobe_metrics
 
@@ -44,16 +46,21 @@ class Fake:
         self.clock = lambda: NOW
 
 
+class FakeSpeedTester:
+    def __init__(self, *loads, report=(None, False, 0, 0)):
+        self.report_loads, self.report = lambda: loads, lambda: report
+
+
 NO_OUTAGE = Fake((Status(None), (), ()))
 REPORT_METRICS = {"Report_Measured_Time", "Report_Outages", "Report_Time_Down", "Report_Longest_Outage"}
 
 
-def families(sites, servers=None, web=(), outages=NO_OUTAGE):
-    return list(Collector(DEFAULTS, Fake(sites), Fake(dns() if servers is None else servers), Fake(web), outages).collect())
+def families(sites, servers=None, web=(), outages=NO_OUTAGE, speed_tester=FakeSpeedTester(), settings=DEFAULTS):
+    return list(Collector(settings, Fake(sites), Fake(dns() if servers is None else servers), Fake(web), outages, speed_tester).collect())
 
 
-def collect(sites, servers=None, web=()):
-    return {(sample.name, *sample.labels.values()): sample.value for family in families(sites, servers, web) for sample in family.samples}
+def collect(sites, servers=None, web=(), **options):
+    return {(sample.name, *sample.labels.values()): sample.value for family in families(sites, servers, web, **options) for sample in family.samples}
 
 
 def score(sites, web=()):
@@ -191,7 +198,7 @@ def test_no_score_when_ping_is_blocked(seconds, caplog):
 def test_blocked_ping_is_logged_once(caplog):
     caplog.set_level("INFO")
     blocked = Fake([site("a", silent=[(300, 0)])]), Fake(dns()), Fake([web("a", *WORKS)]), NO_OUTAGE
-    collector = Collector(DEFAULTS, *blocked)
+    collector = Collector(DEFAULTS, *blocked, FakeSpeedTester())
     list(collector.collect())
     list(collector.collect())
     assert len(caplog.messages) == 1
@@ -305,7 +312,7 @@ def test_outage_metrics(cause, up, shown):
 
 
 def collect_with_router(router):
-    collector = Collector(DEFAULTS, Fake(HEALTHY, router), Fake(dns()), Fake(()), NO_OUTAGE)
+    collector = Collector(DEFAULTS, Fake(HEALTHY, router), Fake(dns()), Fake(()), NO_OUTAGE, FakeSpeedTester())
     return {(sample.name, *sample.labels.values()): sample.value for family in collector.collect() for sample in family.samples}
 
 
@@ -329,7 +336,7 @@ def test_outage_list():
     long_ago = [Outage(1000 + n, 1001 + n) for n in range(60)]
     latest = [Outage(1_800_000_000, 1_800_000_090, "dns"), Outage(1_800_001_000, 1_800_001_010, "home", end_known=False), Outage(1_800_002_000, None, "provider")]
     fakes = Fake(HEALTHY), Fake(dns()), Fake(()), Fake((Status("provider", NOW), (*long_ago, *latest), ()))
-    found = {family.name: family for family in Collector(DEFAULTS, *fakes, wall_time=lambda: 1_800_002_030).collect()}
+    found = {family.name: family for family in Collector(DEFAULTS, *fakes, FakeSpeedTester(), wall_time=lambda: 1_800_002_030).collect()}
     listed = [(*sample.labels.values(), sample.value) for sample in found["Outage_Length"].samples]
     assert len(listed) == 50
     assert listed[-3:] == [
@@ -360,9 +367,57 @@ def test_answers():
     assert ("Activity_Rating", "gaming") not in blocked
 
 
+# During a speed test
+
+
+@pytest.mark.parametrize("load", [Load(NOW - 25), Load(NOW - 40, NOW - 18), Load(NOW - 90, NOW - 60)])
+def test_speed_test_does_not_change_the_score(load):
+    from_, to = NOW - load.start, 0 if load.end is None else NOW - load.end
+    disturbed = [
+        site(name, reply=lambda ago: 0.4 if to < ago <= from_ else 0.02, silent=[(from_ - 1, max(from_ - 13, to))], down=load.end is None)
+        for name in "abcde"
+    ]
+    for one in disturbed: # Down since the test began, as far as the pings can tell
+        object.__setattr__(one, "since", load.start + 1)
+    slow_dns = [
+        ServerReport(server.server, Lookup(NOW - 5, None), 6, 1, None, (Lookup(load.start - 10, 20), Lookup(load.start + 5, None)))
+        for server in dns()
+    ]
+    metrics = collect(disturbed, slow_dns, speed_tester=FakeSpeedTester(load))
+    assert metrics["Health_Stats",] == score(HEALTHY)
+    assert (metrics["Network_Stats", "loss", "all"], metrics["Network_Stats", "latency", "all"]) == (0, pytest.approx(20))
+    assert (metrics["Ping_Blocked",], metrics["Connection_Status",], metrics["Area_Status", "sites"], metrics["Area_Status", "dns"]) == (0, 2, 2, 2)
+    assert collect(disturbed, slow_dns).get(("Health_Stats",), 0) < score(HEALTHY) # Without knowing about the test
+
+
+def test_loss_before_a_speed_test_still_counts():
+    sites = [site(name, silent=[(50, 44)]) for name in "abcde"]
+    assert collect(sites, speed_tester=FakeSpeedTester(Load(NOW - 25)))["Network_Stats", "loss", "all"] == pytest.approx(10)
+
+
+SPEED_TEST_ON = replace(DEFAULTS, speed_test=SpeedTest(True))
+
+
+def collect_speed(*report):
+    return {name: value for name, value in collect(HEALTHY, settings=SPEED_TEST_ON, speed_tester=FakeSpeedTester(report=report)).items() if name[0].startswith("Speed")}
+
+
+def test_speed_metrics():
+    assert not [name for name, *_ in collect(HEALTHY) if name.startswith("Speed")] # Off
+    waiting = {("Speed_Test_Running",): 0, ("Speed_Tests_total",): 0, ("Speed_Test_Failures_total",): 0}
+    assert collect_speed(None, False, 0, 0) == waiting
+    worked = collect_speed(Result(1000, 200e6, 100e6), True, 3, 1)
+    assert worked == {
+        ("Speed_Test_Running",): 1, ("Speed_Tests_total",): 3, ("Speed_Test_Failures_total",): 1,
+        ("Speed_Test_Time",): 1000, ("Speed_Test_Success",): 1, ("Speed_Stats", "download"): 200e6, ("Speed_Stats", "upload"): 100e6,
+    }
+    failed = collect_speed(Result(1000), False, 3, 2)
+    assert failed["Speed_Test_Success",] == 0 and ("Speed_Stats", "download") not in failed
+
+
 def test_prometheus_text():
     registry = CollectorRegistry()
-    registry.register(Collector(DEFAULTS, Fake(HEALTHY[:1]), Fake(dns()), Fake([web("a", (5, True))]), NO_OUTAGE))
+    registry.register(Collector(DEFAULTS, Fake(HEALTHY[:1]), Fake(dns()), Fake([web("a", (5, True))]), NO_OUTAGE, FakeSpeedTester()))
     text = generate_latest(registry).decode()
     assert 'Network_Stats{target="a",type="loss"} 0.0' in text
     assert 'DNS_Stats{server="My_DNS_Server"} 20.0' in text

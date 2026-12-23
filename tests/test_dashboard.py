@@ -7,8 +7,8 @@ from netprobe import ratings, stack
 from netprobe.metrics import Collector
 from netprobe.outages import CAUSES, Outage, Status
 from netprobe.report import DAYS, Totals
-from netprobe.settings import DEFAULTS
-from tests.test_metrics import HEALTHY, NOW, Fake, dns, site, web
+from netprobe.speed_test import Result
+from tests.test_metrics import HEALTHY, NOW, SPEED_TEST_ON, Fake, FakeSpeedTester, dns, site, web
 
 def read(name):
     return json.loads((stack.SOURCE / "grafana/dashboards" / name).read_text(encoding="utf-8"))
@@ -31,9 +31,12 @@ def texts(options):
 def test_every_query_finds_something(panels, least):
     outages = Fake((Status("provider", NOW), (Outage(1, 20, "home"),), ()), added_up=(1000, {"home": Totals(1, 19, 19)}))
     pinger = Fake(HEALTHY, site("192.168.1.1"))
-    collector = Collector(DEFAULTS, pinger, Fake(dns()), Fake([web("a", (5, True))]), outages)
+    speed_tester = FakeSpeedTester(report=(Result(NOW, 200e6, 100e6), False, 1, 0))
+    collector = Collector(SPEED_TEST_ON, pinger, Fake(dns()), Fake([web("a", (5, True))]), outages, speed_tester)
     samples = [sample for family in collector.collect() for sample in family.samples]
     queries = [target["expr"] for panel in panels for target in panel.get("targets", ())]
+    if panels is PANELS:
+        queries += [annotation["expr"] for annotation in DASHBOARD["annotations"]["list"]]
     assert len(queries) > least
     for query in queries:
         for name, labels in re.findall(r"\b([A-Z][a-zA-Z]+_[A-Za-z_]+)(?:\{(.*?)\})?", query):
@@ -89,7 +92,7 @@ def test_tables_fit_on_a_phone(title, panels):
 
 
 def test_current_numbers_are_never_old():
-    for title in ("Is my internet OK now?", "Internet Quality Score", "Where is the problem?", "What is it good enough for?", "Latest outages"):
+    for title in ("Is my internet OK now?", "Internet Quality Score", "Where is the problem?", "What is it good enough for?", "Latest outages", "Latest speed test"):
         assert all(target["instant"] for target in panel(title)["targets"])
     now = panel("Right now") # Over a longer time, Grafana's last point can be minutes old
     assert now["timeFrom"] == "1h" and {target["interval"] for target in now["targets"]} == {"15s"}

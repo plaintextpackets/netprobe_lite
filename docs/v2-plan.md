@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 14 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 15 are built, and the speed test is on trial. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -93,7 +93,7 @@ How the score and `/metrics` work, settled in step 7:
 - When every site is down, the score is 0 and the `all` loss is 100% at once, as in v1. After a total outage ends, its lost pings lower the score until they are more than 60 seconds old
 - Without a DNS result, for example just after the computer slept, DNS takes nothing off the score. A failed lookup does, as in v1
 - New metrics: `Site_Up{target}` is 1 or 0. `DNS_Lookups_total{server}` and `DNS_Failures_total{server}` count since Netprobe started
-- `Speed_Stats` comes with the speed test in step 15
+- `Speed_Stats` came with the speed test in step 15
 
 How web connections and blocked pings work, settled in step 8:
 
@@ -145,6 +145,30 @@ Not included: traceroute hop counts, IPv6, Wi-Fi signal, modem statistics and pu
 - Not part of the score by default. #71 can be an opt-in later
 - LibreSpeed is the first provider to try, replacing `speedtest-cli`. Its command line tool is LGPL-3.0, so ship it as a separate program with its license
 - Trial before the beta: a week on several connections, including one above 1 Gbps. If it often fails or reads well below a manual test, remove the feature and recommend Speedtest Tracker
+
+How the speed test works, settled in step 15. Whether it stays is still open:
+
+- It runs LibreSpeed's own program, version 1.0.15, which chooses a nearby test server itself. The image has the unmodified program with its licenses and where to find its source code. The checksums are in the `Dockerfile`, so a new version has to be entered by hand
+- A test downloads and uploads for 10 seconds each. With the choice of a server that takes up to about 45 seconds, and it is stopped after 2 minutes
+- It uses about 1.25 MB for every Mbps of download speed and the same for upload: 2.5 GB per test at 1 Gbps both ways
+- The first test comes 2 minutes after the start. The time of the last one is kept in `/data/speed_test.json`, so restarts don't cause extra tests. It waits until the connection has worked for 2 minutes, and doesn't start during an outage. A DNS server that fails now and then only delays it
+- During a test, the score and the `all` averages use the 60 seconds before it, and afterwards they leave its time out. The metrics of each site still show the effect
+- Trouble that starts during a test only counts as an outage if it lasts 30 seconds or goes on after the test. It then has its real start
+- Results are `Speed_Stats{direction}` in bits per second, as in v1. After a failed test they are missing, and `Speed_Test_Success` is 0. Also new: `Speed_Test_Time`, `Speed_Test_Running`, `Speed_Tests_total` and `Speed_Test_Failures_total`. None of them exist while the speed test is off
+- The program's output has the user's public address, so it is never logged or kept. Sharing results with LibreSpeed is off
+- The dashboard has a collapsed row for it, and marks the time of tests in the graphs
+
+First trial, on 23 December 2026, on a 1 Gbps connection:
+
+| Measured from | Download |
+|---|---|
+| Speedtest.net, in the user's browser | About 1 Gbps |
+| Windows, from the LibreSpeed server in New York | 890 to 950 Mbps |
+| A container on the same computer, from the same server | 190 to 220 Mbps |
+| The LibreSpeed program in a container | 184 to 199 Mbps |
+| From Windows to a container on it, without internet | 185 Mbps |
+
+So the limit is the network of Docker Desktop (4.28 on Windows 10), not LibreSpeed. No program in a container can get around that. The log, `config.example.yml` and the dashboard therefore warn people with Windows or a Mac. The trial has to continue on Linux, where Docker has no such layer.
 
 ### Dashboard
 
@@ -253,7 +277,10 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
+- Step 15: the week of trials on Linux, with one connection above 1 Gbps. Then decide whether the speed test stays, and whether it should refuse to run on Docker Desktop
+- Docker Desktop loses some lookups at 8.8.8.8: 9 of 40 in a container and none of 40 from Windows at the same time. Two in a row count as a DNS outage, and 8.8.8.8 is the default for the user's own server, so v2 reports short outages that aren't real
+
 - Step 18: the README and the bug report form still describe v1. The upgrade guide links to `compose.yml` on `main`
 - Step 17: the release workflow for v2 has never run, and neither has the weekly rebuild. The beta is the first real test of the former
 - Step 18: set up the environment `rebuild` before `main` becomes the default branch, then start a rebuild by hand
-- Step 16: the upgrade guide says that v2 has no speed test yet
+- LibreSpeed's program isn't covered by Dependabot. Look for new versions before each release

@@ -4,15 +4,16 @@ For the maintainer. Nothing here happens by itself, except the weekly rebuilds o
 
 ## Release a new v2 version
 
-1. Check that the CI of the branch passed, and that `CHANGELOG.md` describes the version.
-2. Create and push a tag, such as:
+1. If there is a new version of LibreSpeed's program, enter it and its checksums in the `Dockerfile`. Dependabot doesn't do that.
+2. Check that the CI of the branch passed, and that `CHANGELOG.md` describes the version.
+3. Create and push a tag, such as:
 
    ```
    git tag v2.1.0
    git push origin v2.1.0
    ```
 
-3. GitHub runs all tests. Then open the run on the Actions page, press **Review deployments** and approve it. Nothing is published before that.
+4. GitHub runs all tests. Then open the run on the Actions page, press **Review deployments** and approve it. Nothing is published before that.
 
 | Tag | Published as | Who gets it |
 |---|---|---|

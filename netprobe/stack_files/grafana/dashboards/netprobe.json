@@ -1,6 +1,21 @@
 {
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "Speed tests",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "#8e8e8e",
+        "expr": "max(Speed_Test_Running) == 1",
+        "step": "15s",
+        "titleFormat": "Speed test",
+        "textFormat": "Pings and lookups are slower during a speed test. The score leaves this time out."
+      }
+    ]
   },
   "editable": true,
   "graphTooltip": 1,
@@ -2661,6 +2676,225 @@
               "mode": "multi",
               "sort": "desc"
             }
+          }
+        }
+      ]
+    },
+    {
+      "id": 112,
+      "type": "row",
+      "title": "Internet speed",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 113,
+          "type": "stat",
+          "title": "Latest speed test",
+          "description": "Measured with LibreSpeed. Off by default, as every test uses a lot of data. To turn it on, see speed_test in config.yml.\n\nWaiting: the first test hasn't finished yet. Failed: the latest test didn't work, for example because no test server answered. The next one may.\n\nThe score isn't affected. Less speed than you pay for can be caused by others using the connection at the time, by Wi-Fi or cables, by the computer that Netprobe runs on, or by your provider.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 27,
+            "w": 8,
+            "h": 9
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "editorMode": "code",
+              "expr": "sum(Speed_Stats{direction=\"download\"}) or sum(Speed_Test_Success == 0) - 1 or sum(Speed_Tests_total == 0) - 2",
+              "refId": "A",
+              "legendFormat": "Download",
+              "instant": true,
+              "range": false
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "editorMode": "code",
+              "expr": "sum(Speed_Stats{direction=\"upload\"}) or sum(Speed_Test_Success == 0) - 1 or sum(Speed_Tests_total == 0) - 2",
+              "refId": "B",
+              "legendFormat": "Upload",
+              "instant": true,
+              "range": false
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "editorMode": "code",
+              "expr": "max(Speed_Test_Time) * 1000",
+              "refId": "C",
+              "legendFormat": "Tested",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bps",
+              "noValue": "Off",
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              },
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "-1": {
+                      "text": "Failed",
+                      "color": "#dc3c3d",
+                      "index": 0
+                    },
+                    "-2": {
+                      "text": "Waiting",
+                      "color": "#6e7681",
+                      "index": 1
+                    }
+                  }
+                }
+              ]
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Tested"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "dateTimeFromNow"
+                  },
+                  {
+                    "id": "noValue",
+                    "value": "-"
+                  },
+                  {
+                    "id": "mappings",
+                    "value": []
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "horizontal",
+            "textMode": "value_and_name",
+            "wideLayout": true,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "text": {
+              "titleSize": 14,
+              "valueSize": 24
+            }
+          }
+        },
+        {
+          "id": 114,
+          "type": "timeseries",
+          "title": "Speed over time",
+          "description": "Each step is one test. A gap means that a test failed.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 27,
+            "w": 16,
+            "h": 9
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "editorMode": "code",
+              "expr": "max by (direction) (Speed_Stats)",
+              "refId": "A",
+              "legendFormat": "{{direction}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bps",
+              "min": 0,
+              "noValue": "No results in this time",
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 2,
+                "lineInterpolation": "stepAfter",
+                "fillOpacity": 0,
+                "showPoints": "never",
+                "spanNulls": false
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 115,
+          "type": "text",
+          "title": "",
+          "transparent": true,
+          "gridPos": {
+            "x": 0,
+            "y": 36,
+            "w": 24,
+            "h": 4
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "**On Windows or a Mac?** Docker Desktop can make these speeds far too low. Compare them with a speed test in your browser."
           }
         }
       ]
