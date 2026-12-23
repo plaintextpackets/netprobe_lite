@@ -28,6 +28,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from netprobe.icmp import clock
+from netprobe.report import add_up
 
 log = logging.getLogger(__name__)
 
@@ -129,7 +130,8 @@ class OutageWatcher:
         self.pinger, self.dns_tester, self.web_tester, self.my_dns_server = pinger, dns_tester, web_tester, my_dns_server
         self.storage, self.clock, self.wall_time = storage, clock, wall_time
         self.lock = threading.Lock()
-        self.outages, self.unknown = storage.load(OUTAGES_FILE, read_lists) or ([], [])
+        self.outages, self.unknown, self.measured = storage.load(OUTAGES_FILE, read_lists) or ([], [], None)
+        # `measured` starts when Netprobe first measured anything, and has no end
         self.known_until = storage.load(LAST_SEEN_FILE, lambda content: from_text(content["last_seen"]))
         self.to_correct = [] # What was noted with a clock that may be wrong: (entry, names of its times)
         for outage in self.outages:
@@ -188,6 +190,9 @@ class OutageWatcher:
             self.interrupt()
             self.note(self.unknown, Period(self.known_until, begin), ("start", "end") if self.known_this_run else ("end",))
         self.known_until, self.known_this_run = time_now, True
+        if self.measured is None:
+            self.measured = Period(begin)
+            self.note_time(self.measured, ("start",))
 
         if status.cause:
             self.up_since = None
@@ -252,6 +257,9 @@ class OutageWatcher:
 
     def note(self, entries, entry, times):
         entries.append(entry)
+        self.note_time(entry, times)
+
+    def note_time(self, entry, times):
         if not self.clock_settled:
             self.to_correct.append((entry, times))
         self.changed()
@@ -260,7 +268,7 @@ class OutageWatcher:
         oldest = self.clock() + self.offset - KEEP
         for entries in (self.outages, self.unknown):
             entries[:] = [entry for entry in entries if entry.end is None or entry.end > oldest][-MAX_ENTRIES:]
-        self.storage.save(OUTAGES_FILE, write_lists(self.outages, long_enough(self.unknown)))
+        self.storage.save(OUTAGES_FILE, write_lists(self.outages, long_enough(self.unknown), self.measured))
         self.save_last_seen(self.clock())
 
     def save_last_seen(self, now):
@@ -272,6 +280,11 @@ class OutageWatcher:
         """The current status, or None if it isn't known, and all outages and unknown times, oldest first."""
         with self.lock:
             return self.status, tuple(replace(outage) for outage in self.outages), tuple(replace(period) for period in long_enough(self.unknown))
+
+    def add_up(self):
+        """What the report shows, see report.py."""
+        with self.lock:
+            return add_up(CAUSES, self.outages, long_enough(self.unknown), self.measured and self.measured.start, self.known_until)
 
     def close(self):
         with self.lock:
@@ -290,9 +303,10 @@ def from_text(text):
     return None if text is None else datetime.fromisoformat(text).timestamp()
 
 
-def write_lists(outages, unknown):
+def write_lists(outages, unknown, measured):
     return {
         "version": 1,
+        "measured_since": to_text(measured and measured.start),
         "outages": [{**vars(outage), "start": to_text(outage.start), "end": to_text(outage.end)} for outage in outages],
         "unknown": [{"start": to_text(period.start), "end": to_text(period.end)} for period in unknown],
     }
@@ -306,4 +320,6 @@ def read_lists(content):
         if entry["cause"] not in CAUSES:
             raise ValueError(f"cause {entry['cause']} isn't known")
         outages.append(Outage(from_text(entry["start"]), from_text(entry["end"]), entry["cause"], bool(entry["start_known"]), bool(entry["end_known"])))
-    return outages, [Period(from_text(entry["start"]), from_text(entry["end"])) for entry in content["unknown"]]
+    unknown = [Period(from_text(entry["start"]), from_text(entry["end"])) for entry in content["unknown"]]
+    since = from_text(content.get("measured_since"))
+    return outages, unknown, since and Period(since)

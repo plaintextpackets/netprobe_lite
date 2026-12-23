@@ -9,6 +9,7 @@ from netprobe.dns_servers import Lookup, ServerReport
 from netprobe.metrics import Collector
 from netprobe.outages import Outage, Status
 from netprobe.ping import DOWN_AFTER, Ping, SiteReport, calculate_stats
+from netprobe.report import Totals
 from netprobe.settings import DEFAULTS
 from netprobe.web import Connection, WebReport
 
@@ -36,14 +37,16 @@ def dns(latency=20, my_latency=20):
 
 
 class Fake:
-    def __init__(self, reports, router=None):
+    def __init__(self, reports, router=None, added_up=None):
         self.report = lambda: reports
+        self.add_up = lambda: added_up
         self.report_addresses = lambda: [site("1.1.1.1")]
         self.report_router = lambda: router
         self.clock = lambda: NOW
 
 
 NO_OUTAGE = Fake((Status(None), (), ()))
+REPORT_METRICS = {"Report_Measured_Time", "Report_Outages", "Report_Time_Down", "Report_Longest_Outage"}
 
 
 def families(sites, servers=None, web=(), outages=NO_OUTAGE):
@@ -344,6 +347,17 @@ def test_outage_list():
         ("2027-01-15T08:16:40+00:00", "home", "uncertain", 10),
         ("2027-01-15T08:33:20+00:00", "provider", "now", 30),
     ]
+
+
+def test_report():
+    totals = {"provider": Totals(2, 90, 60), "home": Totals()}
+    found = {(sample.name, *sample.labels.values()): sample.value for family in families(HEALTHY, outages=Fake((Status(None), (), ()), added_up=(1000, totals))) for sample in family.samples}
+    assert {name: value for name, value in found.items() if name[0] in REPORT_METRICS} == {
+        ("Report_Measured_Time",): 1000,
+        ("Report_Outages", "provider"): 2, ("Report_Time_Down", "provider"): 90, ("Report_Longest_Outage", "provider"): 60,
+        ("Report_Outages", "home"): 0, ("Report_Time_Down", "home"): 0, ("Report_Longest_Outage", "home"): 0,
+    }
+    assert not REPORT_METRICS & {name for name, *_ in collect(HEALTHY)} # Nothing was measured yet
 
 
 def test_answers():

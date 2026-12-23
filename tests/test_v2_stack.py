@@ -29,6 +29,7 @@ def test_writes_every_file(tmp_path):
         "grafana/provisioning/datasources/netprobe.yml",
         "grafana/provisioning/dashboards/netprobe.yml",
         "grafana/dashboards/netprobe.json",
+        "grafana/dashboards/provider-report.json",
     }
     assert (tmp_path / "grafana/provisioning/alerting").is_dir() and (tmp_path / "grafana/provisioning/plugins").is_dir()
     for name in written:
@@ -87,9 +88,12 @@ def test_v2_files_agree_with_each_other():
     assert provider["options"]["path"] == f"{stack.FOLDER}/grafana/dashboards"
     [source] = read_yaml("grafana/provisioning/datasources/netprobe.yml")["datasources"]
     assert source["url"] == "http://prometheus:9090" and "prometheus" in SERVICES
-    dashboard = (stack.SOURCE / "grafana/dashboards/netprobe.json").read_text(encoding="utf-8")
-    assert set(re.findall(r'"type": "prometheus",\s+"uid": "(\w+)"', dashboard)) == {source["uid"]}
-    assert json.loads(dashboard)["uid"] == "app" # Part of the address people have bookmarked
+    uids = {}
+    for path in (stack.SOURCE / "grafana/dashboards").iterdir():
+        dashboard = path.read_text(encoding="utf-8")
+        assert set(re.findall(r'"type": "prometheus",\s+"uid": "(\w+)"', dashboard)) == {source["uid"]}
+        uids[path.name] = json.loads(dashboard)["uid"]
+    assert uids == {"netprobe.json": "app", "provider-report.json": "provider-report"} # Part of the addresses people have bookmarked
 
 
 def test_history_and_logins_survive_an_upgrade():

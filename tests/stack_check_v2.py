@@ -98,6 +98,7 @@ def check(stack):
         return any(labels.items() <= result["metric"].items() for result in answer["data"]["result"])
     wait_for("Prometheus has the score, with the labels from v1", lambda: stack.fetch_json(f"http://prometheus:9090/api/v1/{QUERY}Health_Stats"), has_v1_labels)
     wait_for("Grafana has the dashboard", lambda: stack.fetch_json("http://grafana:3000/api/dashboards/uid/app"), lambda d: d["dashboard"]["title"] == "Netprobe")
+    wait_for("Grafana has the provider report", lambda: stack.fetch_json("http://grafana:3000/api/dashboards/uid/provider-report"), lambda d: d["dashboard"]["panels"])
     wait_for(
         "The dashboard can get the score",
         lambda: stack.fetch_json(f"http://grafana:3000/api/datasources/proxy/uid/PBFA97CFB590B2093/api/v1/{QUERY}Health_Stats"),
@@ -121,6 +122,8 @@ def check(stack):
     stack.compose("start", *TARGETS)
     wait_for("The outage ends", stack.metrics, lambda m: m["Internet_Up"] == 1)
     wait_for("The outage is in the list", stack.outages, lambda outages: [o["cause"] for o in outages] == ["connection"] and outages[0]["end"])
+
+    wait_for("The outage is in the totals of the report", stack.metrics, lambda m: m['Report_Outages{cause="connection"}'] == 1 and m['Report_Time_Down{cause="connection"}'] >= 10)
 
     for service in SERVICES:
         assert stack.inspect(service, "{{.RestartCount}}") == "0", f"{service} restarted"
