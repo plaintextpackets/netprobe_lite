@@ -91,7 +91,9 @@ def test_v2_files_agree_with_each_other():
     uids = {}
     for path in (stack.SOURCE / "grafana/dashboards").iterdir():
         dashboard = path.read_text(encoding="utf-8")
-        assert set(re.findall(r'"type": "prometheus",\s+"uid": "(\w+)"', dashboard)) == {source["uid"]}
+        assert set(re.findall(r'"type": "prometheus",\s+"uid": "(.+?)"', dashboard)) == {"${datasource}"} # A fixed one fails in someone's own Grafana
+        [variable] = json.loads(dashboard)["templating"]["list"]
+        assert (variable["name"], variable["query"], variable["current"]["value"]) == ("datasource", "prometheus", source["uid"])
         uids[path.name] = json.loads(dashboard)["uid"]
     assert uids == {"netprobe.json": "app", "provider-report.json": "provider-report"} # Part of the addresses people have bookmarked
 
