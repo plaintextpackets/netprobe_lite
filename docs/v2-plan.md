@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Nothing is built yet. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 4 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -24,6 +24,8 @@ Status: design confirmed by the maintainer in December 2026. Nothing is built ye
 
 - One validated YAML file, `config.yml`. A mistake in it stops Netprobe with a message that says what to fix
 - If there is no `config.yml`, the old `.env` is used. The two are never mixed. With neither, the defaults apply
+- The old setting names also work as environment variables in the compose file, for Portainer users who can't easily add a file. They count as part of the old settings, so `config.yml` replaces them too. If a setting is in both, the compose file wins over `.env`, as in v1
+- An old `.env` that worked in v1 keeps working. Score weights that don't add up to 1 give a warning, and an enabled speed test keeps its interval
 - Any number of sites and DNS servers. Each DNS server can have its own port, 53 by default (#56)
 - Default sites: google.com, cloudflare.com, facebook.com, microsoft.com, apple.com. They all answered pings when tested in December 2026, amazon.com didn't. Existing users keep their own list
 
@@ -132,7 +134,6 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
-- Step 4: whether the old setting names can also be set in the compose file, for Portainer users who can't easily add a file
 - Step 7: what the score shows when ping is blocked but the web works. v1 gives 0. Showing no score and saying that ping is blocked seems more honest
 - Step 7: how a site that has just gone down or come back affects the 60 second averages, so that one failing site doesn't dent the score
 - Step 9: where the outage list is stored so that it survives a restart. Time when Netprobe wasn't running is unknown, not uptime

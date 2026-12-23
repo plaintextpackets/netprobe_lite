@@ -1,0 +1,61 @@
+# Netprobe settings
+#
+# To use this file, save a copy of it as config.yml, change what you need and restart Netprobe.
+#
+# - Everything is optional. The values below are the defaults, and are used for anything you remove
+# - Use spaces at the start of a line, not tabs
+# - If there is a mistake, Netprobe stops and its log says what to fix
+# - Once there is a config.yml, the old .env file is ignored
+
+# Sites to ping, as many as you like
+sites:
+  - google.com
+  - cloudflare.com
+  - facebook.com
+  - microsoft.com
+  - apple.com
+
+dns:
+  # The DNS server you use at home, often your router's address
+  # It's the only one that counts towards the score, and is shown as My_DNS_Server
+  my_server:
+    address: 8.8.8.8
+    port: 53
+
+  # Other DNS servers to compare it with, as many as you like. Each needs its own name
+  # The port is optional and is 53 unless you change it
+  servers:
+    - name: Google_DNS
+      address: 8.8.8.8
+    - name: Quad9_DNS
+      address: 9.9.9.9
+    - name: CloudFlare_DNS
+      address: 1.1.1.1
+
+  # The name that is looked up to test the servers
+  test_site: google.com
+
+# Your router's address, to tell problems at home from problems with your provider
+# Remove the # to turn it on, and enter your own router's address
+# router: 192.168.1.1
+
+# Measures download and upload speed. Each test uses a lot of data, so be careful on a metered connection
+speed_test:
+  enabled: false
+  interval_hours: 6 # From 0.25 (15 minutes) to 168 (a week)
+
+# How the Internet Quality Score is worked out
+score:
+  # How much each measurement counts. Together they must add up to 1
+  weights:
+    loss: 0.6
+    latency: 0.15
+    jitter: 0.2
+    dns_latency: 0.05
+
+  # How bad each measurement must be to take its full weight off the score
+  thresholds:
+    loss: 5 # Percent
+    latency: 100 # Milliseconds
+    jitter: 30 # Milliseconds
+    dns_latency: 100 # Milliseconds

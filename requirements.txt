@@ -4,3 +4,4 @@ redis==8.2.1
 python-dotenv==1.2.4
 dnspython==2.9.2
 speedtest-cli==2.1.3
+PyYAML==6.0.5
