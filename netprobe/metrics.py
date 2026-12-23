@@ -8,6 +8,7 @@ import logging
 
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
+from netprobe.outages import CAUSES
 from netprobe.score import health_score, summarize
 
 log = logging.getLogger(__name__)
@@ -17,8 +18,9 @@ FAILED_LOOKUP = 5000 # Milliseconds, as in v1
 
 
 class Collector:
-    def __init__(self, settings, pinger, dns_tester, web_tester):
+    def __init__(self, settings, pinger, dns_tester, web_tester, outages):
         self.settings, self.pinger, self.dns_tester, self.web_tester = settings, pinger, dns_tester, web_tester
+        self.outages = outages
         self.was_blocked = False
 
     def collect(self):
@@ -72,6 +74,14 @@ class Collector:
         yield dns
         yield lookups
         yield failures
+
+        status, _, _ = self.outages.report()
+        if status:
+            yield GaugeMetricFamily("Internet_Up", "0 during an outage, whatever its cause, and 1 otherwise", value=0 if status.cause else 1)
+            cause = GaugeMetricFamily("Outage_Cause", "1 for the likely cause of the outage that is going on", labels=["cause"])
+            for name in CAUSES:
+                cause.add_metric([name], int(name == status.cause))
+            yield cause
 
         if summary:
             health = GaugeMetricFamily("Health_Stats", "Overall internet health function")

@@ -9,25 +9,29 @@ from prometheus_client import REGISTRY, start_http_server
 
 from netprobe.dns_servers import DnsTester
 from netprobe.metrics import PORT, Collector
+from netprobe.outages import OutageWatcher
 from netprobe.ping import ADDRESSES, Pinger
 from netprobe.settings import load_or_stop
+from netprobe.storage import Storage
 from netprobe.web import WebTester
 
 log = logging.getLogger("netprobe")
 
 
-def run(pinger, dns_tester, web_tester, stop):
+def run(pinger, dns_tester, web_tester, outages, stop):
     try:
         while not stop.is_set():
             pinger.step() # Waits for up to half a second
             dns_tester.step()
             web_tester.step()
+            outages.step()
     finally:
+        outages.close()
         pinger.close()
 
 
-def serve(settings, pinger, dns_tester, web_tester):
-    REGISTRY.register(Collector(settings, pinger, dns_tester, web_tester))
+def serve(settings, pinger, dns_tester, web_tester, outages):
+    REGISTRY.register(Collector(settings, pinger, dns_tester, web_tester, outages))
     try:
         start_http_server(PORT)
     except OSError as error:
@@ -50,8 +54,9 @@ def main():
     pinger = Pinger(settings.sites, ADDRESSES)
     dns_tester = DnsTester(settings.dns_test_site, settings.all_dns_servers)
     web_tester = WebTester(pinger.sites)
-    serve(settings, pinger, dns_tester, web_tester)
-    run(pinger, dns_tester, web_tester, stop)
+    outages = OutageWatcher(pinger, dns_tester, web_tester, settings.my_dns_server, Storage())
+    serve(settings, pinger, dns_tester, web_tester, outages)
+    run(pinger, dns_tester, web_tester, outages, stop)
     log.info("Stopped")
 
 
