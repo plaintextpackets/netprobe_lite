@@ -40,11 +40,6 @@ dns:
 # If the router doesn't answer pings, this doesn't work. The log tells you so
 # router: 192.168.1.1
 
-# Measures download and upload speed. Each test uses a lot of data, so be careful on a metered connection
-speed_test:
-  enabled: false
-  interval_hours: 6 # From 0.25 (15 minutes) to 168 (a week)
-
 # How the Internet Quality Score is worked out
 score:
   # How much each measurement counts. Together they must add up to 1

@@ -4,7 +4,7 @@ import pytest
 from conftest import ROOT
 
 from netprobe.settings import (
-    DEFAULTS, DnsServer, Settings, SettingsError, SpeedTest, Thresholds, Weights, load_or_stop, load_settings,
+    DEFAULTS, DnsServer, Settings, SettingsError, Thresholds, Weights, load_or_stop, load_settings,
 )
 
 V1_ENV = (ROOT / "tests" / "v1.env").read_text(encoding="utf-8") # The .env that came with v1
@@ -39,7 +39,6 @@ def test_defaults_without_any_file(load):
     assert settings.sites == ("google.com", "cloudflare.com", "facebook.com", "microsoft.com", "apple.com")
     assert settings.my_dns_server == DnsServer("My_DNS_Server", "8.8.8.8", 53)
     assert settings.router is None
-    assert settings.speed_test == SpeedTest(False, 6 * 60 * 60)
 
 
 def test_config_is_never_mixed_with_the_old_settings(load):
@@ -70,7 +69,6 @@ dns:
     - {name: Four, address: 10.0.0.4}
     - {name: Five, address: "2620:fe::fe"}
 router: 192.168.1.254
-speed_test: {enabled: true, interval_hours: 1.5}
 score:
   weights: {loss: 0.4, latency: 0.3, jitter: 0.2, dns_latency: 0.1}
   thresholds: {loss: 2.5, latency: 200, jitter: 40, dns_latency: 50}
@@ -83,7 +81,6 @@ score:
         ),
         my_dns_server=DnsServer("My_DNS_Server", "192.168.1.1", 5353),
         router="192.168.1.254",
-        speed_test=SpeedTest(True, 5400),
         weights=Weights(0.4, 0.3, 0.2, 0.1),
         thresholds=Thresholds(2.5, 200, 40, 50),
         source="config.yml",
@@ -94,7 +91,7 @@ def test_minimal_config_uses_defaults_for_the_rest(load):
     assert load("sites:\n  - example.com") == replace(DEFAULTS, sites=("example.com",), source="config.yml")
 
 
-@pytest.mark.parametrize("config", ["", "# Only comments\n", "dns:\nrouter:\nspeed_test:\nscore:\n  weights:\n"])
+@pytest.mark.parametrize("config", ["", "# Only comments\n", "dns:\nrouter:\nscore:\n  weights:\n"])
 def test_empty_config_uses_the_defaults(load, config):
     assert load(config) == replace(DEFAULTS, source="config.yml")
 
@@ -115,8 +112,7 @@ def test_only_my_own_dns_server(load):
     # Unknown and misspelled settings
     ("site: [a.com]", 'site is not a setting that Netprobe knows. Did you mean "sites"?'),
     ("SITES: a.com", 'Did you mean "sites"?'),
-    ("banana: 1", "The settings in config.yml are: sites, dns, router, speed_test, score"),
-    ("speed_test: {enable: true}", 'speed_test.enable is not a setting that Netprobe knows. Did you mean "enabled"?'),
+    ("banana: 1", "The settings in config.yml are: sites, dns, router, score"),
     ("score: {weights: {los: 1}}", 'score.weights.los is not a setting that Netprobe knows. Did you mean "loss"?'),
     ("dns: {servers: [{name: A, adress: 1.1.1.1}]}", 'adress in item 1 of dns.servers is not a setting that Netprobe knows. Did you mean "address"?'),
     # Wrong types
@@ -127,8 +123,7 @@ def test_only_my_own_dns_server(load):
     ("sites: [5]", "Item 1 of sites must be text, but it is 5"),
     ("sites: [a.com, no]", "Item 2 of sites must be text, but it is false"),
     ("sites: [a.com, ]\ndns: {servers: [8.8.8.8]}", "Item 1 of dns.servers must contain settings"),
-    ("speed_test: {enabled: 'true'}", "speed_test.enabled must be true or false, without quotes"),
-    ("speed_test: {interval_hours: '6'}", "speed_test.interval_hours must be a number from 0.25 to 168, without quotes"),
+    ("score: {weights: {loss: '0.6'}}", "score.weights.loss must be a number from 0 to 1, without quotes"),
     ("score: {thresholds: {loss: true}}", "score.thresholds.loss must be a number from 0.1 to 100"),
     ("dns: {my_server: {address: 1.1.1.1, port: 53.5}}", "dns.my_server.port must be a whole number from 1 to 65535"),
     # Missing values
@@ -152,7 +147,6 @@ def test_only_my_own_dns_server(load):
     ("dns: {servers: [{name: A, address: 1.1.1.1, port: 99999}]}", "port in item 1 of dns.servers must be a whole number from 1 to 65535, but it is 99999"),
     ("dns: {servers: [{name: A, address: 1.1.1.1}, {name: A, address: 1.0.0.1}]}", 'Item 2 of dns.servers is called "A", like another server'),
     ("dns: {servers: [{name: My_DNS_Server, address: 1.1.1.1}]}", "Enter it under dns.my_server instead"),
-    ("speed_test: {interval_hours: 0}", "speed_test.interval_hours must be a number from 0.25 to 168, but it is 0"),
     ("score: {thresholds: {latency: 0}}", "score.thresholds.latency must be a number from 0.1 to 10000, but it is 0"),
     ("score: {thresholds: {latency: .nan}}", "score.thresholds.latency must be a number"),
     ("score: {weights: {loss: 60}}", "score.weights.loss must be a number from 0 to 1, but it is 60"),
@@ -172,7 +166,7 @@ def test_mistake_is_explained(error, config, expected):
 
 
 def test_all_mistakes_are_reported_together(error):
-    message = error("site: [a.com]\nrouter: nope\nspeed_test: {enabled: maybe}")
+    message = error("site: [a.com]\nrouter: nope\ndns: {test_site: 5}")
     assert message.startswith("config.yml needs to be fixed:")
     assert message.count("\n- ") == 3
 
@@ -206,7 +200,6 @@ def test_v1_env_as_shipped(load):
         dns_servers=(DnsServer("Google_DNS", "8.8.8.8"), DnsServer("Quad9_DNS", "9.9.9.9"), DnsServer("CloudFlare_DNS", "1.1.1.1")),
         my_dns_server=DnsServer("My_DNS_Server", "8.8.8.8"),
         router=None,
-        speed_test=SpeedTest(False),
         weights=Weights(0.6, 0.15, 0.2, 0.05),
         thresholds=Thresholds(5, 100, 30, 100),
         source=".env",
@@ -240,8 +233,8 @@ def test_edited_env(load):
     assert settings.my_dns_server == DnsServer("My_DNS_Server", "192.168.1.1")
     assert settings.weights == Weights(0.5, 0.15, 0.3, 0.05)
     assert settings.thresholds == Thresholds(5, 250, 30, 100)
-    assert settings.speed_test == SpeedTest(True, 937) # Keeps running as often as in v1
-    assert settings.notes == ()
+    [note] = settings.notes
+    assert note == "Netprobe no longer has a speed test, so SPEEDTEST_ENABLED in .env does nothing. Earlier results are kept."
 
 
 def test_settings_in_the_compose_file(load):
@@ -262,11 +255,6 @@ def test_unrelated_environment_variables_are_not_settings(load):
     assert load(environ={"PATH": "/bin", "REDIS_URL": "redis"}) == DEFAULTS
 
 
-def test_speed_test_interval(load):
-    assert load(environ={"SPEEDTEST_ENABLED": "true"}).speed_test == SpeedTest(True, 6 * 60 * 60)
-    assert load(environ={"SPEEDTEST_INTERVAL": "0"}).speed_test == SpeedTest(False) # Off, so the interval doesn't matter
-
-
 def test_dns_servers_in_v1_settings(load):
     settings = load(environ={"DNS_NAMESERVER_1_IP": "10.0.0.1", "DNS_NAMESERVER_2_IP": "", "DNS_NAMESERVER_4": "Home"})
     assert settings.dns_servers == (DnsServer("10.0.0.1", "10.0.0.1"), DnsServer("CloudFlare_DNS", "1.1.1.1"))
@@ -281,7 +269,7 @@ def test_dns_servers_in_v1_settings(load):
     ({"DNS_NAMESERVER_1": "Work"}, "DNS_NAMESERVER_1_IP is not set"),
     ({"DNS_NAMESERVER_1": "My_DNS_Server", "DNS_NAMESERVER_1_IP": "8.8.4.4"}, "another server is also called My_DNS_Server"),
     ({"DNS_NAMESERVER_2": "Google_DNS", "DNS_NAMESERVER_2_IP": "9.9.9.9"}, "another server is also called Google_DNS"),
-    ({"SPEEDTEST_ENABLED": "yes"}, 'Set it to "True" to turn it on'),
+    ({"SPEEDTEST_ENABLED": "True", "SPEEDTEST_INTERVAL": "often"}, "no longer has a speed test"),
 ])
 def test_what_v1_put_up_with_is_only_noted(load, environ, note):
     notes = load(environ=environ).notes
@@ -298,7 +286,6 @@ def test_unreadable_line_in_env_is_noted(load):
     ({"threshold_loss": "five"}, 'threshold_loss in the compose file must be a number, but it is "five"'),
     ({"threshold_loss": "0"}, "threshold_loss in the compose file must be more than 0"),
     ({"weight_loss": "nan"}, "weight_loss in the compose file must be a normal number"),
-    ({"SPEEDTEST_ENABLED": "True", "SPEEDTEST_INTERVAL": "often"}, "SPEEDTEST_INTERVAL in the compose file must be a number"),
     ({"DNS_NAMESERVER_4_IP": "router"}, "DNS_NAMESERVER_4_IP in the compose file must be the DNS server's IP address"),
     ({"SITES": " , "}, "SITES in the compose file has no usable sites"),
 ])
