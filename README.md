@@ -1,265 +1,135 @@
 # Netprobe
 
-Simple and effective tool for measuring ISP performance at home. The tool measures several performance metrics including packet loss, latency, jitter, and DNS performance. It also has an optional speed test to measure bandwidth. Netprobe aggregates these metrics into a common score, which you can use to monitor overall health of your internet connection.
+Netprobe measures the quality of your internet connection at home, all day long. It tells you whether your internet is OK, where the problem is if it isn't, and gives you a report that you can show your provider.
 
-## Support the Project
+![The Netprobe dashboard with example data](docs/images/dashboard.png)
 
-If you'd like to support the development of this project, feel free to buy me a coffee!
+- **A score from 0 to 100%**, from packet loss, latency, jitter and DNS
+- **Every outage of 10 seconds or more**, with its likely cause: your home network, your provider, DNS or the sites
+- **What your connection is good enough for**, such as video calls and online gaming
+- **A report of the last 30 days** to print or save as a PDF
 
-https://buymeacoffee.com/plaintextpm
+> **v2 is in beta.** To try it, follow [Try the beta](docs/upgrade-to-v2.md#try-the-beta). The steps below are for v2 once it's released. For the current version, v1, see [its README](https://github.com/plaintextpackets/netprobe_lite/tree/master#readme).
 
-## Full Tutorial
+## Install
 
-Visit YouTube for a full tutorial on how to install and use Netprobe:
+You need a computer that is always on, with a recent version of [Docker](https://docs.docker.com/get-started/get-docker/). An old PC or a Raspberry Pi will do. Connect it to your router with a cable, as problems with Wi-Fi would otherwise look like problems with your internet.
 
-https://youtu.be/Wn31husi6tc
+**Do you already use v1?** Follow [Upgrading from v1 to v2](docs/upgrade-to-v2.md) instead. Your history and settings are kept.
 
+1. Make a new folder, for example `netprobe`.
 
-## Requirements and Setup
+2. Save [compose.yml](https://raw.githubusercontent.com/plaintextpackets/netprobe_lite/main/compose.yml) in it. This is the only file you need.
 
-To run Netprobe, you'll need a PC running Docker connected directly to your ISP router. Specifically:
+3. Open a terminal in that folder and start Netprobe:
 
-1. Netprobe requires the latest version of Docker. For instructions on installing Docker, see YouTube, it's super easy.
+   ```
+   docker compose up -d
+   ```
 
-2. Netprobe should be installed on a machine (the 'probe') which has a wired Ethernet connection to your primary ISP router. This ensures the tests are accurately measuring your ISP performance and excluding and interference from your home network. An old PC with Linux installed is a great option for this.
+4. Open `http://x.x.x.x:3001/d/app/netprobe`, where `x.x.x.x` is the address of that computer. On the computer itself, use `localhost`.
 
-## Installation
+5. Log in with the user name `admin` and the password `admin`, and choose your own password.
 
-### First-time Install
+The first results are there after about half a minute. Netprobe starts again by itself after a restart of the computer, as long as Docker does.
 
-1. Clone the repo locally to the probe machine:
+## Set it up for your home
+
+Netprobe works without any settings, but these two are worth adding. Save this as `config.yml` in the same folder, with your own addresses:
+
+```yaml
+# Your router's address, to tell problems at home from problems with your provider
+router: 192.168.1.1
+
+# The DNS server you use at home, often your router too
+dns:
+  my_server:
+    address: 192.168.1.1
+```
+
+Then restart Netprobe:
 
 ```
-git clone https://github.com/plaintextpackets/netprobe_lite.git
+docker compose restart netprobe
 ```
 
-2. From the cloned folder, use docker compose to launch the app:
+[config.example.yml](config.example.yml) explains all settings, such as the sites that are pinged, the DNS servers and how the score is worked out. If there is a mistake in your file, `docker compose logs netprobe` says what to fix.
+
+## Update
+
+In the folder with your `compose.yml`:
 
 ```
-docker compose up
-```
-
-3. To shut down the app, use docker compose again:
-
-```
-docker compose down
-```
-
-### Upgrading Between Versions
-
-From the netprobe_lite folder, get the latest code and image, then restart. Your data and settings are kept:
-
-```
-git pull
 docker compose pull
-docker compose down
 docker compose up -d
 ```
 
-Check the [changelog](CHANGELOG.md) for anything to be aware of in the new version.
+Your history and settings are kept. The [changelog](CHANGELOG.md) says what is new.
 
-## How to use
+## The report for your provider
 
-1. Navigate to: http://x.x.x.x:3001/d/app/netprobe where x.x.x.x = IP of the probe machine running Docker.
+Click **Report for your provider** at the top of the dashboard. It shows the uptime, the outages by likely cause and the worst hours of the last 30 days. To print it or save it as a PDF, scroll to the end first, so that everything is loaded.
 
-2. Default user / pass is 'admin/admin'. Login to Grafana and set a custom password.
+Set your router's address before you rely on it. Without it, Netprobe can't tell whether an outage was your provider's or your own.
 
-## How to customize
+## Change more
 
-### Extend Data Retention
+These are changes in `compose.yml`. Run `docker compose up -d` afterwards.
 
-By default, Netprobe is configured to retain data for 30 days. You can modify this retention period by editing the compose.yml file.
+- **Another port:** change the first number in `"3001:3000"`
+- **Keep the history longer or shorter:** change `1y` in `--storage.tsdb.retention.time=1y`. Older history is deleted
+- **Don't start by itself:** change `restart: always` to `restart: "no"`, in all three places
+- **Store the data in your own folders:** see [Data in your own folders](docs/upgrade-to-v2.md#data-in-your-own-folders)
+- **Use your own Grafana:** see [Your own Grafana](docs/upgrade-to-v2.md#your-own-grafana)
 
-1. Open the compose.yml file in a text editor.
+## Questions
 
-2. Locate the prometheus service and modify the following line under the command section:
+**How is the score worked out?**
+It starts at 100%. Packet loss takes off up to 60%, jitter 20%, latency 15% and slow DNS 5%. You can change this in `config.yml`.
 
-```
-command:
-...
-  - '--storage.tsdb.retention.time=30d'  # Set retention to 30 days (modify as needed)
-```
+**One of the sites is down. Does that lower my score?**
+Not if fewer than half of your sites are down, as the fault is then most likely theirs. If half or more are down, it counts as an outage.
 
-### Enable Speedtest
+**It says that ping is blocked. What does that mean?**
+The sites can be reached, but don't answer pings. Your router, firewall or VPN may be blocking them. Without pings there is no score.
 
-By default the speed test feature is disabled as many users pay for bandwidth usage (e.g. cellular connections). To enable it, edit the .env file to set the option to 'True':
+**One of my sites never answers pings.**
+Some sites don't answer them at all, such as amazon.com. Choose another one in `config.yml`.
 
-```
-SPEEDTEST_ENABLED="True"
-```
+**Why is there no speed test?**
+On Windows and Mac, Docker can limit the speed that a container reaches to a fraction of the real one, so the results would be misleading. Use a speed test in your browser.
 
-Note: speedtest.net has a limit on how frequently you can connection and run the test. If you set the test to run too frequently, you will receive errors. Recommend leaving the 'SPEEDTEST_INTERVAL' unchanged.
-
-### Change Netprobe port
-
-To change the port that Netprobe Lite is running on, edit the 'compose.yml' file, under the 'grafana' section:
-
-```    
-ports:
-    - '3001:3000'
-```
-
-Change the port on the left to the port you want to access Netprobe Lite on
-
-### Customize DNS test
-
-If the DNS server your network uses is not already monitored, you can add your DNS server IP for testing.
-
-To do so, modify this line in .env:
+**Pi-hole or another DNS server runs on the same computer, and Netprobe can't reach it.**
+Use the address of Docker's gateway instead. This command shows it:
 
 ```
-DNS_NAMESERVER_4_IP="8.8.8.8" # Replace this IP with the DNS server you use at home
+docker inspect netprobe-probe --format "{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}"
 ```
 
-Change 8.8.8.8 to the IP of the DNS server you use, then restart the application (docker compose down / docker compose up)
-
-### Use external Grafana
-
-Some users have their own Grafana instance running and would like to ingest Netprobe statistics there rather than running Grafana in Docker. To do this:
-
-1. In the compose.yml file, add a port mapping to the Prometheus deployment config:
+**I forgot my password.**
+This sets a new one:
 
 ```
-  prometheus:
-    ...
-    ports:
-      - 'XXXX:9090'    
-```
-... where XXXX is the port you wish to expose Prometheus on your host machine
-
-2. Remove all of the Grafana configuration from the compose.yml file
-
-3. Run Netprobe and then add a datasource to your existing Grafana as http://x.x.x.x:XXXX where x.x.x.x = IP of the probe machine running Docker
-
-### Data storage - default method
-
-By default, Docker will store the data collected in several Docker volumes, which will persist between restarts.
-
-They are:
-
-```
-netprobe_grafana_data (used to store Grafana user / pw)
-netprobe_prometheus_data (used to store time series data)
+docker compose exec grafana grafana cli admin reset-admin-password NEW_PASSWORD
 ```
 
-To clear out old data, you need to stop the app and remove these volumes:
-
-```
-docker compose down
-docker volume rm netprobe_grafana_data
-docker volume rm netprobe_prometheus_data
-```
-
-When started again the old data should be wiped out.
-
-### Data storage - bind mount method
-
-Using the default method, the data is stored within Docker volumes which you cannot easily access from the host itself. If you'd prefer storing data in mapped folders from the host, follow these instructions (thank you @Jeppedy):
-
-1. Clone the repo
-
-2. Inside the folder create two directories:
-
-```
-mkdir -p data/grafana data/prometheus 
-```
-
-3. Modify the compose.yml as follows (volume path as well as adding user ID):
-
-```
-  prometheus:
-    restart: always
-    container_name: netprobe-prometheus
-    image: "prom/prometheus"
-    volumes:
-      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
-      - ./data/prometheus:/prometheus # modify this to map to the folder you created
-
-    command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-      - '--storage.tsdb.path=/prometheus'
-      - '--storage.tsdb.retention.time=30d'
-    networks:
-      - netprobe-net
-    user: "1000" # set this to the desired user with correct permissions to the bind mount
-
-  grafana:
-    restart: always
-    image: grafana/grafana-enterprise
-    container_name: netprobe-grafana
-    volumes:
-      - ./config/grafana/datasources/automatic.yml:/etc/grafana/provisioning/datasources/automatic.yml
-      - ./config/grafana/dashboards/main.yml:/etc/grafana/provisioning/dashboards/main.yml
-      - ./config/grafana/dashboards/netprobe.json:/var/lib/grafana/dashboards/netprobe.json
-      - ./data/grafana:/var/lib/grafana  # modify this to map to the folder you created
-    ports:
-      - '3001:3000'
-    networks:
-      - netprobe-net
-    user: "1000" # set this to the desired user with correct permissions to the bind mount
-```
-
-4. Remove the volumes section from compose.yml
-
-
-### Run on startup
-
-Netprobe will automatically restart itself after the host system is rebooted, provided that Docker is also launched on startup. If you want to disable this behavior, modify the 'restart' variables in the compose.yml file to this: 
-
-```
-restart: "no"
-```
-
-### Wipe all stored data
-
-To wipe all stored data and remove the Docker volumes, use this command:
+**How do I remove everything?**
+This also deletes your history and can't be undone:
 
 ```
 docker compose down -v
 ```
-This will delete all containers and volumes related to Netprobe.
 
+**Something else is wrong.**
+`docker compose logs netprobe` usually says what. If it doesn't help, [open an issue](https://github.com/plaintextpackets/netprobe_lite/issues).
 
+## Video
 
-## FAQ & Troubleshooting
+This [tutorial on YouTube](https://youtu.be/Wn31husi6tc) shows how to install and use Netprobe. It was made for v1, so the installation and the dashboard look different now.
 
-Q. How do I reset my Grafana password?
+## Support the project
 
-A. Delete the docker volume for grafana. This will reset your password but will leave your data:
-
-```
-docker volume rm netprobe_grafana_data
-```
-
-Q. I am running Pihole and when I enter my host IP under 'DNS_NAMESERVER_4_IP=' I receive this error:
-
-```
-The resolution lifetime expired after 5.138 seconds: Server Do53:192.168.0.91@53 answered got a response from ('172.21.0.1', 53) instead of ('192.168.0.91', 53)
-```
-A. This is a limitation of Docker. If you are running another DNS server in Docker and want to test it in Netprobe, you need to specify the Docker network gateway IP:
-
-1. Stop netprobe but don't wipe it (docker compose down)
-2. Find the gateway IP of your netprobe-probe container:
-```
-$ docker inspect netprobe-probe | grep Gateway
-            "Gateway": "",
-            "IPv6Gateway": "",
-                    "Gateway": "192.168.208.1",
-                    "IPv6Gateway": "", 
-```
-3. Enter that IP (e.g. 182.168.208.1) into your .env file for 'DNS_NAMESERVER_4_IP='
-
-Q. I constantly see one of my DNS servers at 5s latency, is this normal?
-
-A. 5s is the timeout for DNS queries in Netprobe Lite. If you see this happening for one specific IP, likely your machine is having issues using that DNS server (and so you shouldn't use it for home use).
-
-Q. How do websites that are down affect my score?
-
-A. If fewer than half of your sites are down, the problem is most likely theirs, so they are left out of the score and the averages. You can still see them at 100% in the packet loss graph. If half or more are down, Netprobe treats it as a problem with your connection and counts them all.
-
-Q. Every site shows 100% packet loss but my internet works, why?
-
-A. Netprobe measures loss using ping (ICMP), which your router, firewall or VPN may be blocking. Try `ping google.com` from the machine running Netprobe.
+If you like Netprobe, you can [buy me a coffee](https://buymeacoffee.com/plaintextpm).
 
 ## License
 

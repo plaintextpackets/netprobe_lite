@@ -257,7 +257,7 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
-- Step 18: remove "Try the beta" from the upgrade guide. The README and the bug report form still describe v1. The upgrade guide links to `compose.yml` on `main`
+- Step 18: remove "Try the beta" from the upgrade guide, and the note about it from the README. The bug report form still describes v1. The upgrade guide links to `compose.yml` on `main`
 - Step 17: the release workflow for v2 has never run, and neither has the weekly rebuild. The beta is the first real test of the former
 - Step 18: set up the environment `rebuild` before `main` becomes the default branch, then start a rebuild by hand
 - Docker's own DNS forwards the pinger's name lookups, one per site every 5 minutes, and still uses a new port for each. On Docker Desktop that may use up the ports for 8.8.8.8 within weeks if it's never restarted (an estimate). A failed lookup there only means that the old address is kept
