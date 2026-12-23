@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: draft. Items marked **agreed** are settled, the rest are proposals.
+Status: design confirmed by the maintainer in December 2026. Nothing is built yet. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -8,43 +8,132 @@ Status: draft. Items marked **agreed** are settled, the rest are proposals.
 - Redis only passes one value between two scripts
 - Probes run for about 5 seconds and then sleep for 30, so short outages are missed
 - Limited to five sites and four DNS servers
+- The dashboard shows numbers but doesn't say whether the connection is OK, or whose fault a problem is
 
 ## Design
 
-- One Python container runs the probes, keeps results in memory and serves `/metrics`. Prometheus and Grafana OSS stay, giving three containers in total
-- Ping continuously rather than in bursts, with "down" as a real state
-- Optional ping of the user's router, to tell home network problems from ISP problems
-- One validated YAML config, with any number of sites and DNS servers. Each DNS server can have its own port, 53 by default (#56). Existing `.env` files keep working
-- Code is inside the image, and one compose file is all that's needed to install
-- Current metric names are kept throughout v2, so history and external Grafana setups survive
-- Better default sites. amazon.com didn't answer pings when tested in December 2026
+### Install and upgrade
 
-### Speed test (agreed)
+- One Python container runs the probes, keeps results in memory and serves `/metrics`. Prometheus and Grafana stay, giving three containers in total
+- Code is inside the image, and one compose file is all that's needed to install. The Netprobe container writes the Prometheus and Grafana settings to shared volumes, so no other files are needed
+- Grafana changes from the Enterprise image to the open source one
+- History and Grafana logins survive an upgrade: the compose project name, volume names, metric names, and `job` and `instance` labels stay the same
+- Prometheus keeps a year of data instead of 30 days
+
+### Settings
+
+- One validated YAML file, `config.yml`. A mistake in it stops Netprobe with a message that says what to fix
+- If there is no `config.yml`, the old `.env` is used. The two are never mixed. With neither, the defaults apply
+- Any number of sites and DNS servers. Each DNS server can have its own port, 53 by default (#56)
+- Default sites: google.com, cloudflare.com, facebook.com, microsoft.com, apple.com. They all answered pings when tested in December 2026, amazon.com didn't. Existing users keep their own list
+
+### Measurements
+
+On by default:
+
+- Ping each site once a second. Loss, latency and jitter cover the last 60 seconds
+- A site is down after 10 seconds without a reply, and has its own up/down metric
+- Web connection time: a small secure connection to each site. If pings fail but this works, ping is being blocked and it isn't an outage
+- Ping by address, such as 1.1.1.1, to tell a lost connection from failed name lookups
+- DNS failures are counted separately. `DNS_Stats` still reports 5000 for a failed lookup, as in v1
+- Outages: start, length and likely cause, recorded by Netprobe
+
+Optional:
+
+- Router ping, to tell home network problems from provider problems. Off until the user enters the router's address, as Docker can't reliably find it
+- Latency under load, measured during a speed test. Added only if the speed test passes its trial
+
+Rules:
+
+- Current metric names and labels are kept throughout v2, so history and external Grafana setups survive. New measurements get new metrics
+- The score keeps the v1 formula. New measurements aren't part of it
+- The measurement decisions in `CLAUDE.md` still apply, including leaving out sites that are down when they are fewer than half
+
+Not included: traceroute hop counts, IPv6, Wi-Fi signal, modem statistics and public IP tracking.
+
+### Speed test
 
 - Optional and off by default, about every 6 hours when enabled
 - Runs as a separate process with a timeout, so it can't disturb the probes
 - A failed test is recorded as failed, never as 0
 - Ping results taken during a test are marked and left out of the score
 - Not part of the score by default. #71 can be an opt-in later
-- LibreSpeed is the first provider to try, replacing `speedtest-cli`
+- LibreSpeed is the first provider to try, replacing `speedtest-cli`. Its command line tool is LGPL-3.0, so ship it as a separate program with its license
 - Trial before the beta: a week on several connections, including one above 1 Gbps. If it often fails or reads well below a manual test, remove the feature and recommend Speedtest Tracker
+
+### Dashboard
+
+Stays in Grafana, refreshes itself, and is arranged by the questions people ask:
+
+1. Is my internet OK now? A plain status with the score
+2. Where is the problem? Home network, provider, DNS and sites. Home network shows "Not set up" without a router address
+3. What is it good enough for? Video calls, gaming and streaming, labelled as estimates. Streaming needs the speed test
+4. What happened? A timeline of good, poor and down periods, and a list of outages with the likely cause
+5. Is there a pattern? Latency by hour and day
+6. Details: the v1 graphs, collapsed, with help text in tooltips
+
+A separate provider report covers 30 days: uptime, outages and worst hours.
+
+## License and contributions
+
+- PolyForm Noncommercial 1.0.0, which matches what the README already promises
+- `CONTRIBUTING.md` says that contributions come in under that license and that the maintainer may relicense them later
+- Bouni suggested much of this design in #66, and their fork (https://github.com/Bouni/netprobe) already has a single container, YAML config and LibreSpeed. Thank them on #66 and credit them in the release notes
+- The fork carries the same non-commercial terms as our README. Credit anything reused from it. Its probe and score code lacks the v1.4.4 outage fixes, so don't copy that
 
 ## Repo and releases
 
-- Same repo. Build on a `next` branch while `master` stays on v1, then merge at release
+- `master` stays on v1. v2 is built on `next`, which becomes `main` and the default branch at release. New clones then get v2, and existing users upgrade when they choose
+- v1 gets security and serious bug fixes for 12 months after v2.0.0, and no new features
 - Publish as `:2` and `:2.x.y`, never `:latest`
 - Publish only from a version tag, after the maintainer approves
-- Weekly image rebuild and Dependabot. GitHub turns off scheduled workflows after 60 days without repo activity, so failures to run need an alert
+- Weekly image rebuild and Dependabot. GitHub only runs scheduled workflows from the default branch, so after the switch `main` must also rebuild v1. It also turns them off after 60 days without repo activity, so failures to run need an alert
 
 ## Order of work
 
-1. v1.4.4: outage fixes, tests, CI and release pipeline
-2. Core: probes, config and metrics, with tests
-3. Packaging: compose file, dashboard and migration guide, then a beta
-4. Agents: issue triage (labels and draft replies only), bug fix PRs on request, PR review, weekly dependency PRs. None of them can merge, release or access publishing credentials
+Each step is one small pull request into `next` with its own tests, unless it says otherwise. v1.4.4 is done.
 
-## Open questions
+### Groundwork
 
-- License. The README says non-commercial but there is no LICENSE file. Settle this before accepting outside code. PolyForm Noncommercial is the closest standard match, MIT or AGPL would allow commercial use and may need contributors' consent
-- Working with Bouni, whose fork (https://github.com/Bouni/netprobe) already has a single container, YAML config and LibreSpeed
-- Traceroute hop counts, prototyped in May 2024 but not finished
+1. On `master`: add `LICENSE` and `CONTRIBUTING.md`, and update the README's license section
+2. Reply to Bouni on #66 and close it, once the maintainer approves the text
+3. Create and protect `next`, and run CI on it
+
+### Core
+
+4. Settings: `config.yml` with validation, falling back to `.env`. Test with the v1 `.env` as shipped
+5. Ping: one a second per site, with the 60 second window and the down state. Check first that it works in Docker on amd64, arm64 and arm/v7
+6. DNS: any number of servers, custom ports and failure counts
+7. Score and `/metrics`: v1 names, labels and rules, with a test that compares them with v1
+8. Web connection time and ping by address
+9. Outage detection and likely cause
+10. Router ping
+
+### Packaging
+
+11. The image and the single compose file, tested with simulated outages as in v1
+12. Dashboard, then the provider report
+13. Upgrade from v1: test that history, logins and an edited `.env` survive, and write the guide. Include people who use bind mounts or their own Grafana
+14. Release pipeline for `:2`, with weekly rebuilds of v1 and v2
+
+### Speed test
+
+15. LibreSpeed as a separate process, then the trial. The maintainer decides whether it stays
+16. If it stays: latency under load and the streaming rating
+
+### Release
+
+17. Beta, published as a `:2.0.0-beta.x` tag only
+18. v2.0.0: publish `:2`, make `main` the default branch, and update the README and the video's description
+
+### After v2
+
+19. Agents: issue triage (labels and draft replies only), bug fix PRs on request, PR review, weekly dependency PRs. None of them can merge, release or access publishing credentials
+
+## To settle while building
+
+- Step 4: whether the old setting names can also be set in the compose file, for Portainer users who can't easily add a file
+- Step 7: what the score shows when ping is blocked but the web works. v1 gives 0. Showing no score and saying that ping is blocked seems more honest
+- Step 7: how a site that has just gone down or come back affects the 60 second averages, so that one failing site doesn't dent the score
+- Step 9: where the outage list is stored so that it survives a restart. Time when Netprobe wasn't running is unknown, not uptime
+- Step 12: the limits for good, poor and down, and for each activity rating
