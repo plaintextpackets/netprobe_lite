@@ -1,0 +1,9 @@
+# Netprobe writes this file every time it starts, so changes to it are lost
+apiVersion: 1
+
+providers:
+  - name: Dashboard provider # The same as in v1, so that Grafana replaces the old dashboard
+    type: file
+    updateIntervalSeconds: 10
+    options:
+      path: /etc/netprobe/grafana/dashboards

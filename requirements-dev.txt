@@ -1,3 +1,4 @@
 -r requirements.txt
+-r requirements-v2.txt
 pytest==9.2.0
 ruff==0.17.8

@@ -47,10 +47,17 @@ class FakeOutageWatcher:
         self.closed = True
 
 
-def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monkeypatch, caplog):
+@pytest.fixture(autouse=True)
+def ready(monkeypatch):
+    calls = []
+    monkeypatch.setattr(main, "set_ready", calls.append)
+    monkeypatch.setattr(main, "write_files", lambda: calls.append("files") or True)
+    return calls
+
+
+def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monkeypatch, caplog, ready):
     (tmp_path / "config.yml").write_text("router: 192.168.1.1\nsites: [a.example, b.example]\ndns: {test_site: c.example, servers: [], my_server: {address: 10.0.0.1, port: 54}}")
     (tmp_path / ".env").write_text("SITES=old.example")
-    monkeypatch.chdir(tmp_path)
     handlers, created = {}, []
     monkeypatch.setattr(main.signal, "signal", handlers.__setitem__)
 
@@ -59,14 +66,15 @@ def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monk
         return created[0]
     monkeypatch.setattr(main, "Pinger", create)
     served = []
-    monkeypatch.setattr(main, "serve", lambda *args: served.append(args))
+    monkeypatch.setattr(main, "serve", lambda *args: served.append(args) or ready.append("served"))
     monkeypatch.setattr(main, "WebTester", FakeWebTester)
     monkeypatch.setattr(main, "OutageWatcher", FakeOutageWatcher)
     monkeypatch.setattr(main, "Storage", lambda: "the storage")
     testers = []
     monkeypatch.setattr(main, "DnsTester", lambda *args: testers.append(FakeDnsTester(*args)) or testers[0])
     with caplog.at_level(logging.INFO):
-        main.main()
+        main.main(tmp_path)
+    assert ready == [False, "served", "files", True]
     assert created[0].sites == ("a.example", "b.example")
     assert created[0].closed
     assert served[0][1:3] == (created[0], testers[0])
@@ -82,11 +90,12 @@ def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monk
     assert caplog.messages[-1] == "Stopped"
 
 
-def test_mistake_in_the_settings_stops_the_start(tmp_path, monkeypatch):
+def test_mistake_in_the_settings_stops_the_start(tmp_path, monkeypatch, ready):
     (tmp_path / "config.yml").write_text("sites: 5")
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit, match="can't start"):
         main.main()
+    assert ready == [False]
 
 
 def test_port_in_use_stops_the_start(monkeypatch):

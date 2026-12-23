@@ -1,0 +1,12 @@
+# Netprobe writes this file every time it starts, so changes to it are lost
+
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["netprobe:5000"]
+        labels: # The same as in v1, so that its history continues
+          instance: presentation:5000
+          group: Home network

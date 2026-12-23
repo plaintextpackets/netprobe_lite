@@ -1,0 +1,4 @@
+prometheus_client==0.27.0
+python-dotenv==1.2.4
+dnspython==2.9.2
+PyYAML==6.0.5
