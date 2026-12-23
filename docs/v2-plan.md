@@ -14,7 +14,7 @@ Status: draft. Items marked **agreed** are settled, the rest are proposals.
 - One Python container runs the probes, keeps results in memory and serves `/metrics`. Prometheus and Grafana OSS stay, giving three containers in total
 - Ping continuously rather than in bursts, with "down" as a real state
 - Optional ping of the user's router, to tell home network problems from ISP problems
-- One validated YAML config, with any number of sites and DNS servers. Existing `.env` files keep working
+- One validated YAML config, with any number of sites and DNS servers. Each DNS server can have its own port, 53 by default (#56). Existing `.env` files keep working
 - Code is inside the image, and one compose file is all that's needed to install
 - Current metric names are kept throughout v2, so history and external Grafana setups survive
 - Better default sites. amazon.com didn't answer pings when tested in December 2026
