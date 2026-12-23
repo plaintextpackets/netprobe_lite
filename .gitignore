@@ -1,5 +1,6 @@
 # The user's own settings
 /config.yml
+/.env
 
 tester.py
 

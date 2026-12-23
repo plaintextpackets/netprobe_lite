@@ -37,31 +37,12 @@ jobs:
         run: docker build --pull -t plaintextpackets/netprobe:test .
       - name: Test the full stack, including an outage
         run: python3 tests/stack_check.py
-      - name: Scan image for fixable vulnerabilities
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: plaintextpackets/netprobe:test
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-
-  image-v2:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build image
-        run: docker build --pull -t plaintextpackets/netprobe:test-v2 -f Dockerfile.v2 .
-      - name: Test the full stack, including an outage
-        run: python3 tests/stack_check_v2.py
       - name: Test an upgrade from v1, and going back
         run: python3 tests/upgrade_check.py
       - name: Scan image for fixable vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: plaintextpackets/netprobe:test-v2
+          image-ref: plaintextpackets/netprobe:test
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"

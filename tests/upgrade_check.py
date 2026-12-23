@@ -1,20 +1,23 @@
 """Installs v1 like a user did in 2024, upgrades it to v2 as docs/upgrade-to-v2.md says, and goes back again.
 
-Build the v2 image first, then run this from anywhere. It downloads the released v1 image if needed:
+Build the image first, then run this from anywhere. It takes v1's files from its tag, and downloads the v1 image if needed:
 
-    docker build -t plaintextpackets/netprobe:test-v2 -f Dockerfile.v2 .
+    docker build -t plaintextpackets/netprobe:test .
     python tests/upgrade_check.py
 """
+import io
 import json
 import shutil
+import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from pathlib import Path
 
-from stack_check_v2 import QUERY, ROOT, Stack, loss, wait_for
+from stack_check import QUERY, ROOT, Stack, loss, wait_for
 
-V1_FILES = [".env", "compose.yml", "config", "entrypoint.sh", "helpers", "logs", "netprobe.py", "netprobe_speedtest.py", "presentation.py"]
+V1 = "v1.4.4"
 V1_SERVICES = {"redis", "netprobe", "speedtest", "presentation", "prometheus", "grafana"}
 V2_SERVICES = {"netprobe", "prometheus", "grafana"}
 TARGETS = {"target-a", "target-b", "target-c"}
@@ -40,6 +43,10 @@ EDITS = { # What people change in .env, and what makes the check quicker
 }
 
 
+def git(*args):
+    return subprocess.run(["git", "-c", "core.autocrlf=false", *args], cwd=ROOT, check=True, stdout=subprocess.PIPE).stdout
+
+
 class Install(Stack):
     def __init__(self, folder):
         super().__init__(folder)
@@ -47,8 +54,11 @@ class Install(Stack):
 
     def use(self, version):
         """Puts that version's compose.yml in the folder."""
-        shutil.copy(ROOT / ("compose.v2.yml" if version == 2 else "compose.yml"), self.folder / "compose.yml")
-        self.command[-1] = str(ROOT / ("tests/compose.stack.v2.yml" if version == 2 else "tests/compose.upgrade.v1.yml"))
+        if version == 2:
+            shutil.copy(ROOT / "compose.yml", self.folder / "compose.yml")
+        else:
+            (self.folder / "compose.yml").write_bytes(git("show", f"{V1}:compose.yml"))
+        self.command[-1] = str(ROOT / ("tests/compose.stack.yml" if version == 2 else "tests/compose.upgrade.v1.yml"))
 
     def ask(self, url, method="GET", body=None):
         user = f"admin:{self.password}" if "grafana" in url else ""
@@ -73,11 +83,8 @@ class Install(Stack):
 
 
 def install_v1(stack):
-    for name in V1_FILES:
-        if (ROOT / name).is_dir():
-            shutil.copytree(ROOT / name, stack.folder / name, ignore=shutil.ignore_patterns("__pycache__"))
-        else:
-            shutil.copy(ROOT / name, stack.folder / name)
+    with tarfile.open(fileobj=io.BytesIO(git("archive", V1))) as files:
+        files.extractall(stack.folder, filter="data")
     env = (stack.folder / ".env").read_text(encoding="utf-8")
     for old, new in EDITS.items():
         assert old in env, old
@@ -148,6 +155,8 @@ def remove(stack):
 
 
 def main():
+    if not git("tag", "--list", V1): # GitHub's copy has no tags
+        git("fetch", "--quiet", "--depth", "1", "origin", f"refs/tags/{V1}:refs/tags/{V1}")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         stack = Install(Path(folder).resolve())
         remove(stack)

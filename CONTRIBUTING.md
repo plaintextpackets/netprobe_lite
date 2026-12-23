@@ -13,7 +13,7 @@ Thanks for helping with Netprobe. Bug reports are as welcome as code.
 - Keep each one to a single change
 - Fix bugs with a test that fails without the fix
 - Add changes that users will notice to [CHANGELOG.md](CHANGELOG.md)
-- Don't change defaults in `.env` or `compose.yml`, or the metric names and labels. Existing installs depend on them
+- Don't change the metric names and labels, or the project and volume names in `compose.yml`. Existing installs depend on them
 
 Run the checks before you open it:
 

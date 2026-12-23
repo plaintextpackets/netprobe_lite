@@ -1,3 +1,5 @@
-# The image only holds dependencies, the code is mounted from the repo
 *
+!LICENSE
 !requirements.txt
+!netprobe
+**/__pycache__

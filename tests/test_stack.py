@@ -12,9 +12,8 @@ from netprobe.metrics import PORT
 from netprobe.settings import V1_SETTINGS
 from tests.conftest import ROOT
 
-COMPOSE = yaml.safe_load((ROOT / "compose.v2.yml").read_text(encoding="utf-8"))
+COMPOSE = yaml.safe_load((ROOT / "compose.yml").read_text(encoding="utf-8"))
 SERVICES = COMPOSE["services"]
-V1 = yaml.safe_load((ROOT / "compose.yml").read_text(encoding="utf-8"))
 
 
 def read_yaml(path):
@@ -77,8 +76,8 @@ def test_ready(tmp_path):
     assert not path.exists()
 
 
-def test_v2_files_agree_with_each_other():
-    dockerfile = (ROOT / "Dockerfile.v2").read_text(encoding="utf-8")
+def test_files_agree_with_each_other():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert f'"{stack.READY}"' in dockerfile
     for service in SERVICES.values():
         assert any(volume.split(":")[:2] == ["settings", stack.FOLDER] for volume in service["volumes"])
@@ -99,19 +98,15 @@ def test_v2_files_agree_with_each_other():
 
 
 def test_history_and_logins_survive_an_upgrade():
-    assert COMPOSE["name"] == V1["name"]
-    assert set(V1["volumes"]) <= set(COMPOSE["volumes"])
+    assert COMPOSE["name"] == "netprobe" # Everything here is as in v1
+    assert {"prometheus_data", "grafana_data"} <= set(COMPOSE["volumes"])
     for service, volume in (("prometheus", "prometheus_data:/prometheus"), ("grafana", "grafana_data:/var/lib/grafana")):
         assert volume in SERVICES[service]["volumes"]
-    [old], [new] = read_v1_prometheus()["scrape_configs"], read_yaml("prometheus/prometheus.yml")["scrape_configs"]
-    assert new["job_name"] == old["job_name"]
-    [old], [new] = old["static_configs"], new["static_configs"]
-    assert new["labels"] == {"instance": old["targets"][0], **old["labels"]}
-    assert new["targets"] == [f"netprobe:{PORT}"] and "netprobe" in SERVICES
-
-
-def read_v1_prometheus():
-    return yaml.safe_load((ROOT / "config/prometheus/prometheus.yml").read_text(encoding="utf-8"))
+    [job] = read_yaml("prometheus/prometheus.yml")["scrape_configs"]
+    assert job["job_name"] == "prometheus"
+    [target] = job["static_configs"]
+    assert target["labels"] == {"instance": "presentation:5000", "group": "Home network"}
+    assert target["targets"] == [f"netprobe:{PORT}"] and "netprobe" in SERVICES
 
 
 def test_compose_file_never_uses_the_v1_image():
@@ -119,12 +114,7 @@ def test_compose_file_never_uses_the_v1_image():
 
 
 def test_example_environment_in_the_compose_file_is_valid():
-    text = (ROOT / "compose.v2.yml").read_text(encoding="utf-8")
+    text = (ROOT / "compose.yml").read_text(encoding="utf-8")
     lines = [line.replace("# ", "", 1) for line in text.splitlines() if re.match(r"    # (environment:|  \w+: )", line)]
     example = yaml.safe_load("\n".join(lines))["environment"]
     assert example and set(example) <= set(V1_SETTINGS)
-
-
-def test_v2_requirements_match_v1():
-    v1, v2 = ((ROOT / name).read_text().split() for name in ("requirements.txt", "requirements-v2.txt"))
-    assert set(v2) <= set(v1)

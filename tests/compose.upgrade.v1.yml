@@ -1,12 +1,12 @@
 # Overrides v1's compose.yml for tests/upgrade_check.py
-# It uses the same project and container names as compose.stack.v2.yml, as an upgrade does
+# It uses the same project and container names as compose.stack.yml, as an upgrade does
 
 networks:
   netprobe-net:
     internal: true
 
 x-target: &target
-  image: plaintextpackets/netprobe:test-v2
+  image: plaintextpackets/netprobe:test
   pull_policy: never
   entrypoint: ["sleep", "infinity"]
   init: true
@@ -20,36 +20,36 @@ x-environment: &environment
 
 services:
   redis:
-    container_name: netprobe-test-v2-redis
+    container_name: netprobe-test-redis
     networks:
       netprobe-net:
         aliases: [netprobe-redis] # The settings contain v1's container names
 
   netprobe:
-    container_name: netprobe-test-v2-probe
+    container_name: netprobe-test-probe
     pull_policy: missing
     environment: *environment
 
   speedtest:
-    container_name: netprobe-test-v2-speedtest
+    container_name: netprobe-test-speedtest
     pull_policy: missing
     environment: *environment
 
   presentation:
-    container_name: netprobe-test-v2-presentation
+    container_name: netprobe-test-presentation
     pull_policy: missing
     environment: *environment
 
   prometheus:
     image: ${OLD_PROMETHEUS:-prom/prometheus:v2.51.2}
-    container_name: netprobe-test-v2-prometheus
+    container_name: netprobe-test-prometheus
     networks:
       netprobe-net:
         aliases: [netprobe-prometheus]
 
   grafana:
     image: ${OLD_GRAFANA:-grafana/grafana-enterprise:10.4.2}
-    container_name: netprobe-test-v2-grafana
+    container_name: netprobe-test-grafana
     ports: !reset []
 
   target-a: *target

@@ -48,14 +48,11 @@ def test_a_release_needs_a_v2_tag_tests_and_approval():
 def test_only_v1_is_rebuilt_as_latest():
     include = workflow("rebuild.yml")["jobs"]["rebuild"]["strategy"]["matrix"]["include"]
     assert {entry["major"]: entry["publish"] for entry in include} == {1: "latest", 2: "2"}
-    for entry in include:
-        assert (ROOT / entry["dockerfile"]).exists() and (ROOT / entry["check"]).exists()
-        assert f"plaintextpackets/netprobe:{entry['test']}" in (ROOT / entry["check"]).read_text(encoding="utf-8")
 
 
 def test_a_rebuild_is_tested_before_it_is_published():
     steps = workflow("rebuild.yml")["jobs"]["rebuild"]["steps"]
-    test = next(n for n, step in enumerate(steps) if "matrix.check" in step.get("run", ""))
+    test = next(n for n, step in enumerate(steps) if "tests/stack_check.py" in step.get("run", ""))
     login = next(n for n, step in enumerate(steps) if "login-action" in step.get("uses", ""))
     [push] = [n for n, step in enumerate(steps) if step.get("with", {}).get("push")]
     assert test < login < push

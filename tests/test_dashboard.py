@@ -8,7 +8,7 @@ from netprobe.metrics import Collector
 from netprobe.outages import CAUSES, Outage, Status
 from netprobe.report import DAYS, Totals
 from netprobe.settings import DEFAULTS
-from tests.test_v2_metrics import HEALTHY, NOW, Fake, dns, site, web
+from tests.test_metrics import HEALTHY, NOW, Fake, dns, site, web
 
 def read(name):
     return json.loads((stack.SOURCE / "grafana/dashboards" / name).read_text(encoding="utf-8"))
