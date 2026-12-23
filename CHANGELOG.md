@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- On Docker Desktop, more and more DNS lookups failed the longer it ran, which lowered the score although the connection was fine. To get this fix, run `git pull` and then `docker compose restart`.
+
 ### Added
 
 - A `LICENSE` file, the PolyForm Noncommercial License 1.0.0. Netprobe is still free for non-commercial use, and commercial use still needs permission
