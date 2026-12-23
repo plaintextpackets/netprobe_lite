@@ -263,4 +263,8 @@ A. Netprobe measures loss using ping (ICMP), which your router, firewall or VPN 
 
 ## License
 
-This project is released under a custom license that restricts commercial use. You are free to use, modify, and distribute the software for non-commercial purposes. Commercial use of this software is strictly prohibited without prior permission. If you have any questions or wish to use this software commercially, please contact [plaintextpackets@gmail.com].
+Netprobe is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). You are free to use, modify and share it for non-commercial purposes, such as monitoring your own home internet connection.
+
+Commercial use needs permission first. To ask for it, or if you have any questions, please contact [plaintextpackets@gmail.com](mailto:plaintextpackets@gmail.com).
+
+Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
