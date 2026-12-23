@@ -1,4 +1,4 @@
-"""Starts Netprobe: python -m netprobe"""
+"""Starts Netprobe: python -m netprobe [folder with the settings]"""
 
 import logging
 import signal
@@ -12,6 +12,7 @@ from netprobe.metrics import PORT, Collector
 from netprobe.outages import OutageWatcher
 from netprobe.ping import ADDRESSES, Pinger
 from netprobe.settings import load_or_stop
+from netprobe.stack import set_ready, write_files
 from netprobe.storage import Storage
 from netprobe.web import WebTester
 
@@ -39,8 +40,9 @@ def serve(settings, pinger, dns_tester, web_tester, outages):
     log.info("Serving the results on port %s at /metrics", PORT)
 
 
-def main():
-    settings = load_or_stop()
+def main(folder="."):
+    set_ready(False) # Left from before a restart
+    settings = load_or_stop(folder)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     log.info("Using the settings from %s", settings.source)
     for note in settings.notes:
@@ -56,9 +58,10 @@ def main():
     web_tester = WebTester(pinger.sites)
     outages = OutageWatcher(pinger, dns_tester, web_tester, settings.my_dns_server, Storage())
     serve(settings, pinger, dns_tester, web_tester, outages)
+    set_ready(write_files())
     run(pinger, dns_tester, web_tester, outages, stop)
     log.info("Stopped")
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:2])

@@ -1,0 +1,12 @@
+# Netprobe writes this file every time it starts, so changes to it are lost
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: PBFA97CFB590B2093 # The one Grafana gave it in v1. The dashboards refer to it
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s # The same as scrape_interval in prometheus.yml

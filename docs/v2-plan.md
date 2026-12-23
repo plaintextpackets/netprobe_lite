@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 10 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 11 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -19,6 +19,19 @@ Status: design confirmed by the maintainer in December 2026. Steps 1 to 10 are b
 - Grafana changes from the Enterprise image to the open source one
 - History and Grafana logins survive an upgrade: the compose project name, volume names, metric names, and `job` and `instance` labels stay the same
 - Prometheus keeps a year of data instead of 30 days
+
+How the image and compose file work, settled in step 11:
+
+- v2 has its own files next to v1's: `Dockerfile.v2`, `requirements-v2.txt` and `compose.v2.yml`, which users save as `compose.yml`. The v1 files stay until v2 replaces them
+- Netprobe reads `config.yml` or `.env` from the folder with the compose file. That folder may be a v1 clone, so no code is ever loaded from it. Where a folder can't be used, as in some Portainer setups, that line can be removed and the settings entered in the compose file
+- Four volumes: `data` for the outages, `settings` for the files that Netprobe writes for Prometheus and Grafana, and the two from v1
+- Those files are written at every start. Prometheus and Grafana wait for them the first time. Prometheus notices a later change within 30 seconds, and Grafana notices a changed dashboard. A changed Grafana data source needs a restart of Grafana
+- A mistake in `config.yml` on the first install means that Prometheus and Grafana aren't started, and `docker compose logs netprobe` says what to fix
+- Prometheus asks `netprobe:5000` for the results, but keeps v1's `instance` label. A leftover v1 container can therefore never be mistaken for v2
+- Results are collected every 15 seconds instead of 30, as v2 also notices short outages
+- The image isn't pulled on every `docker compose up`, as it was in v1. Updating is `docker compose pull` and `docker compose up -d`
+- Prometheus and Grafana have no fixed version, as in v1. An older Grafana can't be relied on to open the data of a newer one
+- `tests/stack_check_v2.py` installs v2 in an empty folder, simulates outages and checks Prometheus and Grafana. CI runs it for every pull request
 
 ### Settings
 
@@ -195,4 +208,6 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 ## To settle while building
 
 - Step 12: how the dashboard shows the list of outages, as Grafana can't read a file
+- Step 13: what happens to v1's Redis, speed test and presentation containers in an upgrade. They keep running unless the user adds `--remove-orphans`
+- Step 14: when to delete the v1 files from `next` and give v2's their normal names
 - Step 12: the limits for good, poor and down, and for each activity rating
