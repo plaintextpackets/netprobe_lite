@@ -11,6 +11,7 @@ from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
 from netprobe.outages import CAUSES, to_text
 from netprobe.ratings import rate_activities, rate_areas, rate_connection
+from netprobe.report import DAYS
 from netprobe.score import health_score, summarize
 
 log = logging.getLogger(__name__)
@@ -102,6 +103,20 @@ class Collector:
             end = self.wall_time() if outage.end is None else outage.end
             length.add_metric([to_text(outage.start), outage.cause, state], max(0, end - outage.start))
         yield length
+
+        added_up = self.outages.add_up()
+        if added_up:
+            measured, totals = added_up
+            yield GaugeMetricFamily("Report_Measured_Time", f"Seconds that Netprobe could measure in the last {DAYS} days", value=measured)
+            for name, value, text in (
+                ("Report_Outages", "count", "Number of outages"),
+                ("Report_Time_Down", "down", "Seconds without internet"),
+                ("Report_Longest_Outage", "longest", "Seconds that the longest outage lasted"),
+            ):
+                family = GaugeMetricFamily(name, f"{text} in the last {DAYS} days, by likely cause", labels=["cause"])
+                for cause, total in totals.items():
+                    family.add_metric([cause], getattr(total, value))
+                yield family
 
         score = None
         if summary:

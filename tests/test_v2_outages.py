@@ -367,6 +367,40 @@ def test_system_that_stands_still_during_an_outage(tmp_path):
     assert run.unknown == [(750, later)]
 
 
+# The report
+
+
+def report(run):
+    """The measured time, and (number, time down, longest) for each cause that there was."""
+    measured, totals = run.watcher.add_up()
+    return round(measured), {cause: (t.count, round(t.down), round(t.longest)) for cause, t in totals.items() if t.count}
+
+
+def test_report_leaves_out_time_that_was_not_measured(tmp_path):
+    run = Run(tmp_path)
+    assert run.watcher.add_up() is None
+    run.for_(100, "up")
+    run.for_(50, "down")
+    run.for_(100, "up")
+    assert report(run) == (250, {"connection": (1, 50, 50)})
+    run.watcher.close()
+    after = Run(tmp_path, date=DATE + 10_000)
+    after.for_(50, "up")
+    after.for_(20, "down")
+    assert report(after) == (320, {"connection": (2, 70, 50)}) # Also while the outage goes on
+
+
+def test_start_of_the_report_is_corrected_with_the_clock(tmp_path):
+    run = Run(tmp_path, date=DATE - 90 * 24 * 3600)
+    run.for_(100, "up")
+    run.date = DATE + 100
+    run.for_(100)
+    assert report(run) == (200, {})
+    after = Run(tmp_path, date=DATE + 200) # Saved as well
+    after.for_(10, "up")
+    assert report(after) == (210, {})
+
+
 # The file
 
 
@@ -376,6 +410,7 @@ def test_file_can_be_read_by_people(tmp_path):
     run.for_(50, "down")
     run.for_(5, "up")
     content = json.loads((tmp_path / "outages.json").read_text())
+    assert content["measured_since"] == "2027-01-15T08:00:00+00:00"
     assert content["outages"] == [{
         "start": "2027-01-15T08:01:40+00:00", "end": "2027-01-15T08:02:30+00:00", "cause": "connection", "start_known": True, "end_known": True,
     }]

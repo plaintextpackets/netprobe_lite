@@ -4,7 +4,20 @@
   },
   "editable": true,
   "graphTooltip": 1,
-  "links": [],
+  "links": [
+    {
+      "type": "link",
+      "title": "Report for your provider",
+      "url": "/d/provider-report?kiosk&hideLogo&theme=light",
+      "icon": "doc",
+      "tooltip": "To print it or save it as a PDF, scroll to the end first, so that everything is loaded",
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": false
+    }
+  ],
   "panels": [
     {
       "id": 100,
@@ -1058,7 +1071,7 @@
             "uid": "PBFA97CFB590B2093"
           },
           "editorMode": "code",
-          "expr": "avg_over_time(Network_Stats{type=\"latency\",target=\"all\"}[1h])",
+          "expr": "avg_over_time(Network_Stats{type=\"latency\",target=\"all\"}[1h] offset -1h)",
           "refId": "A",
           "legendFormat": "Latency",
           "instant": false,
@@ -1168,7 +1181,7 @@
             "uid": "PBFA97CFB590B2093"
           },
           "editorMode": "code",
-          "expr": "avg_over_time(Network_Stats{type=\"latency\",target=\"all\"}[1h])",
+          "expr": "avg_over_time(Network_Stats{type=\"latency\",target=\"all\"}[1h] offset -1h)",
           "refId": "A",
           "legendFormat": "Latency",
           "instant": false,

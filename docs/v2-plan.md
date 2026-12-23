@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 11 are built, and the dashboard of step 12. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 12 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -160,6 +160,16 @@ How the dashboard works, settled in step 12:
 - `tests/test_v2_dashboard.py` checks that every query finds a metric, and that the words and limits on the page match the code
 
 A separate provider report covers 30 days: uptime, outages and worst hours.
+
+How the report works, settled in step 12:
+
+- It is a second Grafana page, `/d/provider-report`, with a button on the dashboard. That opens it without Grafana's menus and in light colors, ready to print or save as a PDF
+- Netprobe adds up the outages from its own list and publishes `Report_Measured_Time`, `Report_Outages{cause}`, `Report_Time_Down{cause}` and `Report_Longest_Outage{cause}`. The totals are therefore exact, even with more than the 50 outages that are listed
+- `outages.json` also has the time at which Netprobe first measured anything. Uptime is the share of the measured time, so time without measurements counts neither as up nor as down, and the page shows how much was measured
+- Uptime includes outages of every cause. They are split by likely cause next to it, so that problems at home aren't blamed on the provider. Without a router address, a lost connection is shown as "Can't tell"
+- Worst hours and the charts by hour leave outages out, as those are listed already. They also cover the history from v1, but outages from before v2 aren't in the list or the uptime
+- Each hour is shown by the time at which it starts
+- When printing, Grafana puts all panels below each other and keeps their width on the screen. The report is therefore one narrow column. Only panels that have been on the screen are printed, so the button says to scroll to the end first. On A4, a chart can fall across the page break
 
 ## License and contributions
 
