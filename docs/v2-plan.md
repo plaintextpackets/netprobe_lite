@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 7 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 8 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -71,6 +71,15 @@ How the score and `/metrics` work, settled in step 7:
 - Without a DNS result, for example just after the computer slept, DNS takes nothing off the score. A failed lookup does, as in v1
 - New metrics: `Site_Up{target}` is 1 or 0. `DNS_Lookups_total{server}` and `DNS_Failures_total{server}` count since Netprobe started
 - `Speed_Stats` comes with the speed test in step 15
+
+How web connections and blocked pings work, settled in step 8:
+
+- Netprobe makes a secure connection to each site every 30 seconds, and every 10 seconds while the site doesn't answer pings. The first of those comes after 4 seconds of silence, so that the result is there before the site counts as down
+- The connection must complete and the certificate must be valid. Docker Desktop accepts plain connections itself, even without internet, and a provider's login page can answer for any site. The image therefore needs CA certificates (step 11)
+- A site that doesn't answer pings but accepts a connection isn't down, and is left out of the score and the `all` averages. If that leaves no sites, there is no score and `Ping_Blocked` is 1. The maintainer chose this over showing 0
+- If the internet goes down while ping is blocked, the score goes to 0 once the web connections fail as well, which takes up to about 15 seconds
+- 1.1.1.1 and 8.8.8.8 are pinged as well. They aren't part of the score, and are there for step 9 to tell a lost connection from failed name lookups
+- New metrics: `Web_Up{target}`, `Web_Connection_Time{target}` in milliseconds without the name lookup, `Address_Up{target}` and `Ping_Blocked`
 
 Optional:
 
@@ -166,6 +175,5 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
-- Step 8: what the score shows when ping is blocked but the web works, as that can only be noticed once web connections are checked. Until then it is 0, as in v1. Showing no score and saying that ping is blocked seems more honest
 - Step 9: where the outage list is stored so that it survives a restart. Time when Netprobe wasn't running is unknown, not uptime
 - Step 12: the limits for good, poor and down, and for each activity rating

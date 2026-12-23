@@ -9,8 +9,8 @@ from netprobe.settings import DEFAULTS, DnsServer
 
 
 class FakePinger:
-    def __init__(self, sites=("a.example",), on_step=lambda: None):
-        self.sites, self.on_step, self.closed = sites, on_step, False
+    def __init__(self, sites, addresses, on_step):
+        self.sites, self.addresses, self.on_step, self.closed = sites, addresses, on_step, False
 
     def step(self):
         self.on_step()
@@ -27,6 +27,14 @@ class FakeDnsTester:
         self.steps += 1
 
 
+class FakeWebTester:
+    def __init__(self, sites):
+        self.sites, self.steps = sites, 0
+
+    def step(self):
+        self.steps += 1
+
+
 def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monkeypatch, caplog):
     (tmp_path / "config.yml").write_text("sites: [a.example, b.example]\ndns: {test_site: c.example, servers: [], my_server: {address: 10.0.0.1, port: 54}}")
     (tmp_path / ".env").write_text("SITES=old.example")
@@ -34,19 +42,23 @@ def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monk
     handlers, created = {}, []
     monkeypatch.setattr(main.signal, "signal", handlers.__setitem__)
 
-    def create(sites):
-        created.append(FakePinger(sites, on_step=lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)))
+    def create(sites, addresses):
+        created.append(FakePinger(sites, addresses, on_step=lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)))
         return created[0]
     monkeypatch.setattr(main, "Pinger", create)
     served = []
     monkeypatch.setattr(main, "serve", lambda *args: served.append(args))
+    monkeypatch.setattr(main, "WebTester", FakeWebTester)
     testers = []
     monkeypatch.setattr(main, "DnsTester", lambda *args: testers.append(FakeDnsTester(*args)) or testers[0])
     with caplog.at_level(logging.INFO):
         main.main()
     assert created[0].sites == ("a.example", "b.example")
     assert created[0].closed
-    assert served[0][1:] == (created[0], testers[0])
+    assert served[0][1:3] == (created[0], testers[0])
+    assert served[0][3].sites == created[0].sites
+    assert served[0][3].steps == 1
+    assert created[0].addresses == ("1.1.1.1", "8.8.8.8")
     assert (testers[0].name, testers[0].servers, testers[0].steps) == ("c.example", (DnsServer("My_DNS_Server", "10.0.0.1", 54),), 1)
     assert "WARNING" in caplog.text and "old settings in .env" in caplog.text
     assert caplog.messages[-1] == "Stopped"
@@ -64,5 +76,6 @@ def test_port_in_use_stops_the_start(monkeypatch):
         raise OSError("Address already in use")
     monkeypatch.setattr(main, "start_http_server", in_use)
     monkeypatch.setattr(main, "REGISTRY", CollectorRegistry())
+    monkeypatch.setattr(main.Collector, "collect", lambda self: [])
     with pytest.raises(SystemExit, match="port 5000 can't be opened"):
-        main.serve(DEFAULTS, FakePinger(), FakeDnsTester())
+        main.serve(DEFAULTS, None, None, None)

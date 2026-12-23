@@ -29,10 +29,11 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from netprobe.icmp import PingSocket, PingUnavailable, clock
+from netprobe.jobs import start_thread
 
 log = logging.getLogger(__name__)
 
-# All in seconds, apart from MIN_PINGS
+# Times are in seconds
 INTERVAL = 1
 REPLY_WAIT = 5
 WINDOW = 60
@@ -42,6 +43,7 @@ MIN_PINGS = 20 # With fewer results than this, one lost ping would look like a s
 PAUSE = 5 # A longer gap than this means that the computer was asleep or Netprobe was frozen. Must be well below DOWN_AFTER
 LOOKUP_INTERVAL = 5 * 60
 LOOKUP_RETRY = 10 # After a failed lookup, or while the site is down
+ADDRESSES = ("1.1.1.1", "8.8.8.8") # Cloudflare and Google. Pinged as well, as they work without name lookups
 REOPEN_INTERVAL = 10 # Between attempts when pings can't be sent at all
 MAX_WAIT = 0.5 # Keeps stopping quick
 
@@ -137,14 +139,10 @@ def is_address(name):
         return False
 
 
-def start_thread(work):
-    threading.Thread(target=work, daemon=True).start() # Daemon, so that a hanging lookup can't delay stopping
-
-
 class Pinger:
     """Call step() over and over from one thread. report() can be called from any thread."""
 
-    def __init__(self, names, open_socket=PingSocket, find_addresses=find_addresses, start=start_thread, clock=clock, sleep=time.sleep):
+    def __init__(self, names, addresses=(), open_socket=PingSocket, find_addresses=find_addresses, start=start_thread, clock=clock, sleep=time.sleep):
         self.open_socket, self.find_addresses, self.start = open_socket, find_addresses, start
         self.clock, self.sleep = clock, sleep
         self.lock = threading.Lock()
@@ -154,17 +152,19 @@ class Pinger:
         self.last_number = 0
         self.in_flight = {} # Ping number: (site, ping)
         self.lookups = queue.SimpleQueue()
-        self.sites = []
-        for index, name in enumerate(names): # Spread over the second, so that pings don't delay each other
-            site = Site(name, next_ping=now + INTERVAL * index / len(names))
+        targets = []
+        for index, name in enumerate((*names, *addresses)): # Spread over the second, so that pings don't delay each other
+            site = Site(name, next_ping=now + INTERVAL * index / (len(names) + len(addresses)))
             if is_address(name):
                 site.address, site.next_lookup = name, None
-            self.sites.append(site)
+            targets.append(site)
+        self.targets = targets
+        self.sites, self.addresses = targets[:len(names)], targets[len(names):]
 
     def step(self):
         """Waits until there is something to do, but never long, and does it."""
         self.open_if_needed()
-        wait = min(site.next_ping for site in self.sites) - self.clock()
+        wait = min(site.next_ping for site in self.targets) - self.clock()
         replies = self.receive(min(max(wait, 0), MAX_WAIT))
         with self.lock:
             now = self.clock()
@@ -175,7 +175,7 @@ class Pinger:
                 self.handle_reply(number, received)
             while not self.lookups.empty():
                 self.handle_lookup(*self.lookups.get(), now)
-            for site in self.sites:
+            for site in self.targets:
                 self.check_down(site, now)
                 self.look_up_if_due(site, now)
                 if now >= site.next_ping:
@@ -185,6 +185,14 @@ class Pinger:
                 self.forget_old(site, now)
 
     def report(self):
+        """The sites from the settings."""
+        return self.report_on(self.sites)
+
+    def report_addresses(self):
+        """The addresses that are only there to tell a lost connection from failed name lookups."""
+        return self.report_on(self.addresses)
+
+    def report_on(self, targets):
         with self.lock:
             now = self.clock()
             return [
@@ -197,7 +205,7 @@ class Pinger:
                     lookup_failing_since=site.lookup_failing_since,
                     pings=tuple(Ping(ping.sent, ping.number, ping.reply_time) for ping in site.pings),
                 )
-                for site in self.sites
+                for site in targets
             ]
 
     def close(self):
@@ -292,7 +300,7 @@ class Pinger:
     def resume(self, now):
         """Netprobe didn't run for a while. What happened in that time is unknown, and isn't an outage."""
         log.info("Netprobe was paused for %.0f seconds, for example because the computer was asleep", now - self.last_step)
-        for site in self.sites:
+        for site in self.targets:
             undecided = [ping for ping in site.pings if ping.reply_time is None and ping.sent > self.last_step - REPLY_WAIT]
             for ping in undecided:
                 site.pings.remove(ping)

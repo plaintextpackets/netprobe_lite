@@ -103,7 +103,7 @@ class Run:
         return result
 
     def start(self, work):
-        server = next(s.server for s in self.tester.states if s.started == self.now and (self.now, s.server) not in self.asked)
+        server = next(s.server for s in self.tester.states if s.job.started == self.now and (self.now, s.server) not in self.asked)
         self.asked.append((self.now, server))
         self.running.append((self.now + self.durations.get(server, 0), work))
 

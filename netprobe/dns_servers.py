@@ -10,10 +10,7 @@ What counts as what, the same as in v1:
 - If this computer itself can't do the lookup, it isn't counted, as that says nothing about the server
 """
 
-import errno
 import logging
-import math
-import queue
 import socket
 import threading
 from collections import deque
@@ -26,7 +23,8 @@ import dns.rcode
 import dns.rdatatype
 
 from netprobe.icmp import clock
-from netprobe.ping import HISTORY, PAUSE, start_thread
+from netprobe.jobs import Job, NotPossible, reason_for, start_thread
+from netprobe.ping import HISTORY, PAUSE
 from netprobe.settings import DnsServer
 
 log = logging.getLogger(__name__)
@@ -34,8 +32,6 @@ log = logging.getLogger(__name__)
 INTERVAL = 10 # Seconds between lookups at the same server
 TIMEOUT = 5 # Seconds
 FAILURES_TO_LOG = 2 # In a row, as single packets get lost all the time
-
-NOT_POSSIBLE = {errno.EPERM, errno.EACCES, errno.EMFILE, errno.ENFILE, errno.ENOMEM} # This computer's fault
 
 
 class LookupFailed(Exception):
@@ -65,8 +61,7 @@ class ServerReport:
 @dataclass(eq=False)
 class State:
     server: DnsServer
-    next_lookup: float
-    started: float | None = None # Of the lookup that is running now
+    job: Job
     latest: Lookup | None = None
     total: int = 0
     failed: int = 0
@@ -117,54 +112,46 @@ class DnsTester:
     """Call step() over and over from one thread. It never waits. report() can be called from any thread."""
 
     def __init__(self, name, servers, look_up=look_up, start=start_thread, clock=clock):
-        self.name, self.look_up, self.start, self.clock = name, look_up, start, clock
+        self.name, self.look_up, self.clock = name, look_up, clock
         self.lock = threading.Lock()
-        self.results = queue.SimpleQueue()
         self.last_step = now = clock()
-        # Spread over a second, so that they don't delay each other
-        self.states = [State(server, next_lookup=now + index / len(servers)) for index, server in enumerate(servers)]
+        self.states = [ # Spread over a second, so that they don't delay each other
+            State(server, Job(lambda server=server: self.work(server), INTERVAL, first=now + index / len(servers), start=start))
+            for index, server in enumerate(servers)
+        ]
 
     def step(self):
         with self.lock:
             now = self.clock()
             if now - self.last_step > PAUSE: # Asleep or frozen, so nothing is known about that time
                 for state in self.states:
-                    state.started = state.latest = state.failing_since = None
+                    state.job.forget()
+                    state.latest = state.failing_since = None
                     state.failures_in_a_row = 0
             self.last_step = now
 
-            while not self.results.empty():
-                state, lookup, problem = self.results.get()
-                if state.started == (lookup.time if lookup else problem[0]): # Otherwise it's from before a pause
-                    state.started = None
-                    if lookup:
-                        self.count(state, lookup)
-                    else:
-                        self.not_possible(state, problem[1])
-
             for state in self.states:
-                if state.started is None and now >= state.next_lookup:
-                    state.next_lookup += INTERVAL * (math.floor((now - state.next_lookup) / INTERVAL) + 1)
-                    state.started = now
-                    self.start(lambda state=state: self.work(state, now))
+                finished = state.job.step(now)
+                if finished:
+                    self.count(state, *finished)
                 while state.lookups and state.lookups[0].time < now - HISTORY:
                     state.lookups.popleft()
 
-    def work(self, state, started): # In its own thread
-        lookup = problem = None
+    def work(self, server): # In its own thread
         try:
-            lookup = Lookup(started, self.look_up(self.name, state.server) * 1000)
+            return self.look_up(self.name, server) * 1000, None, True
         except LookupFailed as error:
-            lookup = Lookup(started, None, str(error), error.answered)
+            return None, str(error), error.answered
         except Exception as error: # Mostly that there is no network
-            reason = getattr(error, "strerror", None) or str(error)
-            if isinstance(error, OSError) and error.errno in NOT_POSSIBLE:
-                problem = started, reason
-            else:
-                lookup = Lookup(started, None, reason, answered=False)
-        self.results.put((state, lookup, problem))
+            try:
+                return None, reason_for(error), False
+            except NotPossible as refused:
+                return refused
 
-    def count(self, state, lookup):
+    def count(self, state, started, result):
+        if isinstance(result, NotPossible):
+            return self.not_possible(state, str(result))
+        lookup = Lookup(started, *result)
         name = f"{state.server.name} ({state.server.address})"
         state.error, state.latest = None, lookup
         state.lookups.append(lookup)
