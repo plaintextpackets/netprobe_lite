@@ -58,4 +58,10 @@ if __name__ == '__main__':
             time.sleep(speedtest_interval)
 
     else:
-        exit()
+
+        # Stay running but idle, as exiting makes Docker restart the container in a loop
+
+        print("Speedtest is disabled, set SPEEDTEST_ENABLED to True in .env to enable it")
+
+        while True:
+            time.sleep(3600)

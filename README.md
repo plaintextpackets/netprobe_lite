@@ -47,25 +47,16 @@ docker compose down
 
 ### Upgrading Between Versions
 
-When upgrading between versions, it is best to delete the deployment altogether and restart with the new code. The process is described below.
-
-1. Stop Netprobe in Docker and use the -v flag to delete all volumes (warning this deletes old data):
+From the netprobe_lite folder, get the latest code and image, then restart. Your data and settings are kept:
 
 ```
-docker compose down -v
+git pull
+docker compose pull
+docker compose down
+docker compose up -d
 ```
 
-2. Clone the latest code (or download manually from Github and replace the current files):
-
-```
-git clone https://github.com/plaintextpackets/netprobe_lite.git
-```
-
-3. Re-start Netprobe:
-
-```
-docker compose up
-```
+Check the [changelog](CHANGELOG.md) for anything to be aware of in the new version.
 
 ## How to use
 
@@ -260,6 +251,14 @@ $ docker inspect netprobe-probe | grep Gateway
 Q. I constantly see one of my DNS servers at 5s latency, is this normal?
 
 A. 5s is the timeout for DNS queries in Netprobe Lite. If you see this happening for one specific IP, likely your machine is having issues using that DNS server (and so you shouldn't use it for home use).
+
+Q. How do websites that are down affect my score?
+
+A. If fewer than half of your sites are down, the problem is most likely theirs, so they are left out of the score and the averages. You can still see them at 100% in the packet loss graph. If half or more are down, Netprobe treats it as a problem with your connection and counts them all.
+
+Q. Every site shows 100% packet loss but my internet works, why?
+
+A. Netprobe measures loss using ping (ICMP), which your router, firewall or VPN may be blocking. Try `ping google.com` from the machine running Netprobe.
 
 ## License
 

@@ -14,7 +14,7 @@ except:
 class Config_Netprobe():
     probe_interval = int(os.getenv('PROBE_INTERVAL'))
     probe_count = int(os.getenv('PROBE_COUNT'))
-    sites = os.getenv('SITES').split(',')
+    sites = [site.strip() for site in os.getenv('SITES').split(',') if site.strip()]
     dns_test_site = os.getenv('DNS_TEST_SITE')
     speedtest_enabled = os.getenv("SPEEDTEST_ENABLED", 'False').lower() in ('true', '1', 't')
     speedtest_interval = int(os.getenv('SPEEDTEST_INTERVAL'))
