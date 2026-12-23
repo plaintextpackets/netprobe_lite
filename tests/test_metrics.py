@@ -1,10 +1,8 @@
-import json
 import random
 
 import pytest
 from prometheus_client import CollectorRegistry, generate_latest
 
-import presentation
 from netprobe.dns_servers import Lookup, ServerReport
 from netprobe.metrics import Collector
 from netprobe.outages import Outage, Status
@@ -12,6 +10,7 @@ from netprobe.ping import DOWN_AFTER, Ping, SiteReport, calculate_stats
 from netprobe.report import Totals
 from netprobe.settings import DEFAULTS
 from netprobe.web import Connection, WebReport
+from tests.v1_metrics import netprobe_metrics
 
 NOW = 10_000.0
 MINUTE = 65 # Seconds ago at which the current results start
@@ -77,25 +76,16 @@ HEALTHY = [site(name) for name in "abcde"]
 # The same as v1
 
 
-@pytest.fixture
-def v1(monkeypatch):
+def v1(sites, servers):
     """What v1 reports for the same results."""
-    def run(sites, servers):
-        data = {
-            "stats": [{"site": s.site, "loss": s.stats.loss, "latency": s.stats.latency, "jitter": s.stats.jitter} for s in sites if s.stats],
-            "dns_stats": [{"nameserver": s.server.name, "latency": 5000 if s.latest.latency is None else s.latest.latency} for s in servers],
-        }
-
-        class FakeRedis:
-            def redis_read(self, key):
-                return json.dumps(json.dumps(data)) if key == "netprobe" else ""
-        monkeypatch.setattr(presentation, "RedisConnect", FakeRedis)
-        return list(presentation.CustomCollector().collect())
-    return run
+    return list(netprobe_metrics({
+        "stats": [{"site": s.site, "loss": s.stats.loss, "latency": s.stats.latency, "jitter": s.stats.jitter} for s in sites if s.stats],
+        "dns_stats": [{"nameserver": s.server.name, "latency": 5000 if s.latest.latency is None else s.latest.latency} for s in servers],
+    }))
 
 
 @pytest.mark.parametrize("seed", range(30))
-def test_same_numbers_as_v1(v1, seed):
+def test_same_numbers_as_v1(seed):
     pick = random.Random(seed)
     sites = []
     for name in "abcdefg"[:pick.randint(1, 7)]:
@@ -113,7 +103,7 @@ def test_same_numbers_as_v1(v1, seed):
     assert {name for name, *_ in ours} <= {"Site_Up", "Address_Up", "Ping_Blocked", "Internet_Up", "Outage_Cause", "DNS_Lookups_total", "DNS_Failures_total", "Connection_Status", "Area_Status", "Activity_Rating"}
 
 
-def test_same_names_types_and_labels_as_v1(v1):
+def test_same_names_types_and_labels_as_v1():
     def shape(found):
         return {(family.name, family.type, *(tuple(sample.labels) for sample in family.samples[:1])) for family in found}
     assert shape(v1(HEALTHY, dns())) == {

@@ -10,9 +10,9 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 SOURCE = Path(__file__).parent / "stack_files"
-FOLDER = "/etc/netprobe" # Also in compose.v2.yml and in the files themselves
+FOLDER = "/etc/netprobe" # Also in compose.yml and in the files themselves
 EMPTY = ("alerting", "plugins") # Grafana logs an error if one of these is missing
-READY = "/tmp/netprobe-ready" # Also in Dockerfile.v2
+READY = "/tmp/netprobe-ready" # Also in Dockerfile
 
 
 def write_files(folder=FOLDER):

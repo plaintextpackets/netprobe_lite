@@ -1,104 +1,69 @@
-# Docker compose file for netprobe
-# https://github.com/plaintextpackets/netprobe_lite
+# Netprobe, https://github.com/plaintextpackets/netprobe_lite
+#
+# This is the only file you need. Save it in a folder of its own, and run this there:
+#
+#     docker compose up -d
+#
+# Then open http://x.x.x.x:3001/d/app/netprobe, where x.x.x.x is the address of this computer.
+# The first user name and password are both admin.
+#
+# If something doesn't work, "docker compose logs netprobe" tells you why.
+#
+# To change settings, such as the sites or your DNS server, put a config.yml in the same folder.
+
 name: netprobe
 
-networks:
-  netprobe-net:
-
 services:
-  redis:
-    restart: always
-    container_name: netprobe-redis
-    image: "redis:latest"
-    volumes:
-      - ./config/redis/redis.conf:/etc/redis/redis.conf
-    networks:
-      - netprobe-net
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4      
-
   netprobe:
-    restart: always
+    image: plaintextpackets/netprobe:2
     container_name: netprobe-probe
-    image: "plaintextpackets/netprobe:latest"
-    pull_policy: always
-    volumes:
-      - .:/netprobe_lite
-    environment:
-      MODULE: "NETPROBE"
-    networks:
-      - netprobe-net
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4      
-
-  speedtest:
     restart: always
-    container_name: netprobe-speedtest
-    image: "plaintextpackets/netprobe:latest"
-    pull_policy: always
     volumes:
-      - .:/netprobe_lite
-    environment:
-      MODULE: "SPEEDTEST"
-    networks:
-      - netprobe-net
-    dns:
+      # This folder, where Netprobe looks for config.yml. If your system can't use it, for example in Portainer,
+      # remove the line and enter the settings under "environment" below
+      - .:/config:ro
+      - data:/data # The list of outages
+      - settings:/etc/netprobe # Settings that Netprobe writes for Prometheus and Grafana
+    # environment: # Not used if there is a config.yml
+    #   SITES: google.com,cloudflare.com,apple.com
+    #   DNS_NAMESERVER_4_IP: 192.168.1.1 # The DNS server you use at home
+    dns: # Finds the addresses of the sites. The DNS servers that are tested are in the settings
       - 8.8.8.8
-      - 8.8.4.4      
-
-  presentation:
-    restart: always
-    container_name: netprobe-presentation
-    image: "plaintextpackets/netprobe:latest"
-    pull_policy: always
-    volumes:
-      - .:/netprobe_lite
-    environment:
-      MODULE: "PRESENTATION"
-    networks:
-      - netprobe-net
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4      
+      - 8.8.4.4
 
   prometheus:
-    restart: always
+    image: prom/prometheus
     container_name: netprobe-prometheus
-    image: "prom/prometheus"
-    volumes:
-      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
-      - prometheus_data:/prometheus  # Persistent local storage for Prometheus data
+    restart: always
+    depends_on:
+      netprobe:
+        condition: service_healthy
     command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-      - '--storage.tsdb.path=/prometheus'
-      - '--storage.tsdb.retention.time=30d'  # Adjust retention to 30 days
-
-    networks:
-      - netprobe-net
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4      
+      - --config.file=/etc/netprobe/prometheus/prometheus.yml
+      - --enable-feature=auto-reload-config # Notices when an update of Netprobe changes the file. Older versions ignore this
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=1y # How long the history is kept
+    volumes:
+      - settings:/etc/netprobe:ro
+      - prometheus_data:/prometheus
 
   grafana:
-    restart: always
-    image: grafana/grafana-enterprise
+    image: grafana/grafana
     container_name: netprobe-grafana
-    volumes:
-      - ./config/grafana/datasources/automatic.yml:/etc/grafana/provisioning/datasources/automatic.yml
-      - ./config/grafana/dashboards/main.yml:/etc/grafana/provisioning/dashboards/main.yml
-      - ./config/grafana/dashboards/netprobe.json:/var/lib/grafana/dashboards/netprobe.json
-      - grafana_data:/var/lib/grafana
+    restart: always
+    depends_on:
+      netprobe:
+        condition: service_healthy
+    environment:
+      GF_PATHS_PROVISIONING: /etc/netprobe/grafana/provisioning
     ports:
-      - '3001:3000'
-    networks:
-      - netprobe-net
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4      
-      
+      - "3001:3000" # Change the first number to use another port
+    volumes:
+      - settings:/etc/netprobe:ro
+      - grafana_data:/var/lib/grafana
+
 volumes:
+  data:
+  settings:
   prometheus_data:
   grafana_data:
-  

@@ -1,50 +1,30 @@
 # Overrides compose.yml for tests/stack_check.py
-# The probe targets are local containers, so outages can be created on demand without needing internet access
+# The sites are local containers, so outages can be created on demand without needing internet access
 
 networks:
-  netprobe-net:
+  default:
     internal: true
 
 x-target: &target
-  image: "plaintextpackets/netprobe:test"
+  image: plaintextpackets/netprobe:test
   pull_policy: never
   entrypoint: ["sleep", "infinity"]
   init: true
-  networks:
-    - netprobe-net
+  healthcheck:
+    disable: true
 
 services:
-  redis:
-    container_name: netprobe-test-redis
-
   netprobe:
+    image: plaintextpackets/netprobe:test
+    pull_policy: never
     container_name: netprobe-test-probe
-    image: "plaintextpackets/netprobe:test"
-    pull_policy: never
-    environment:
-      REDIS_URL: "redis"
-      SITES: "target-a, target-b, target-c"
-      DNS_TEST_SITE: "target-a"
-      DNS_NAMESERVER_1_IP: "127.0.0.11"
-      DNS_NAMESERVER_2_IP: "127.0.0.11"
-      DNS_NAMESERVER_3_IP: "127.0.0.11"
-      DNS_NAMESERVER_4_IP: "127.0.0.11"
-      PROBE_INTERVAL: "1"
-      PROBE_COUNT: "5"
 
-  speedtest:
-    container_name: netprobe-test-speedtest
-    image: "plaintextpackets/netprobe:test"
-    pull_policy: never
-    environment:
-      SPEEDTEST_ENABLED: "False"
+  prometheus:
+    container_name: netprobe-test-prometheus
 
-  presentation:
-    container_name: netprobe-test-presentation
-    image: "plaintextpackets/netprobe:test"
-    pull_policy: never
-    environment:
-      REDIS_URL: "redis"
+  grafana:
+    container_name: netprobe-test-grafana
+    ports: !reset []
 
   target-a: *target
   target-b: *target

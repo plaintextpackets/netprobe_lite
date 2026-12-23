@@ -27,14 +27,8 @@ jobs:
         include:
           - major: 1
             publish: latest
-            dockerfile: Dockerfile
-            test: test
-            check: tests/stack_check.py
           - major: 2
             publish: "2"
-            dockerfile: Dockerfile.v2
-            test: test-v2
-            check: tests/stack_check_v2.py
     name: v${{ matrix.major }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -64,13 +58,12 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: source
-          file: source/${{ matrix.dockerfile }}
           load: true
           pull: true
-          tags: plaintextpackets/netprobe:${{ matrix.test }}
+          tags: plaintextpackets/netprobe:test
       - name: Test the full stack, including an outage
         if: steps.newest.outputs.tag
-        run: python3 source/${{ matrix.check }}
+        run: python3 source/tests/stack_check.py
       - name: Check that there is no newer release by now
         if: steps.newest.outputs.tag
         run: test "$(python3 tools/versions.py newest ${{ matrix.major }})" = "${{ steps.newest.outputs.tag }}"
@@ -84,7 +77,6 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: source
-          file: source/${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
           tags: plaintextpackets/netprobe:${{ matrix.publish }}
@@ -93,7 +85,7 @@ jobs:
         if: steps.newest.outputs.tag
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: plaintextpackets/netprobe:${{ matrix.test }}
+          image-ref: plaintextpackets/netprobe:test
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"

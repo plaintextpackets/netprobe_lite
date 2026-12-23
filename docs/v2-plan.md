@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 14 are built, except for removing the v1 files. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 14 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -22,7 +22,7 @@ Status: design confirmed by the maintainer in December 2026. Steps 1 to 14 are b
 
 How the image and compose file work, settled in step 11:
 
-- v2 has its own files next to v1's: `Dockerfile.v2`, `requirements-v2.txt` and `compose.v2.yml`, which users save as `compose.yml`. The v1 files stay until v2 replaces them
+- `compose.yml` is the file that users download. The v1 files were removed from `next` in step 14, and are on `master` and in the v1 tags
 - Netprobe reads `config.yml` or `.env` from the folder with the compose file. That folder may be a v1 clone, so no code is ever loaded from it. Where a folder can't be used, as in some Portainer setups, that line can be removed and the settings entered in the compose file
 - Four volumes: `data` for the outages, `settings` for the files that Netprobe writes for Prometheus and Grafana, and the two from v1
 - Those files are written at every start. Prometheus and Grafana wait for them the first time. Prometheus notices a later change within 30 seconds, and Grafana notices a changed dashboard. A changed Grafana data source needs a restart of Grafana
@@ -31,7 +31,7 @@ How the image and compose file work, settled in step 11:
 - Results are collected every 15 seconds instead of 30, as v2 also notices short outages
 - The image isn't pulled on every `docker compose up`, as it was in v1. Updating is `docker compose pull` and `docker compose up -d`
 - Prometheus and Grafana have no fixed version, as in v1. An older Grafana can't be relied on to open the data of a newer one
-- `tests/stack_check_v2.py` installs v2 in an empty folder, simulates outages and checks Prometheus and Grafana. CI runs it for every pull request
+- `tests/stack_check.py` installs v2 in an empty folder, simulates outages and checks Prometheus and Grafana. CI runs it for every pull request
 
 How the upgrade works, settled in step 13:
 
@@ -167,7 +167,7 @@ How the dashboard works, settled in step 12:
 - The page is one column on a phone, where the table must fit without scrolling sideways and the words must fit in their tiles
 - Current values always come from the last seconds. Grafana's last point on a line of 24 hours can be minutes old, and would show a healthy connection at the start of an outage
 - Streaming is left out until the speed test exists (step 16)
-- `tests/test_v2_dashboard.py` checks that every query finds a metric, and that the words and limits on the page match the code
+- `tests/test_dashboard.py` checks that every query finds a metric, and that the words and limits on the page match the code
 
 A separate provider report covers 30 days: uptime, outages and worst hours.
 
@@ -206,6 +206,9 @@ How releases work, settled in step 14:
 - A failed rebuild opens an issue. A rebuild that GitHub has turned off can't report itself, so an outside monitoring service can be used for that. It is optional
 - Dependabot opens weekly pull requests for `main`, and for v1 on `master` without new major versions
 - Until `main` is the default branch, neither rebuilds nor Dependabot run
+- v1's image and its container check have the same file names in its tags as v2's, so a rebuild treats both the same
+- CI no longer tests v1 on `next`. Pull requests into `master` still do
+- `tests/v1_metrics.py` has a copy of v1's score, so that the tests still compare v2 with it
 
 ## Order of work
 
@@ -250,7 +253,7 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
-- Before the first beta: delete the v1 files from `next` and give v2's their normal names, in a pull request of its own. Change them in `release.yml` and `rebuild.yml` too, but v1's names stay in the latter. `tests/upgrade_check.py` needs v1's files, and the guide links to `compose.yml` on `main`
+- Step 18: the README and the bug report form still describe v1. The upgrade guide links to `compose.yml` on `main`
 - Step 17: the release workflow for v2 has never run, and neither has the weekly rebuild. The beta is the first real test of the former
 - Step 18: set up the environment `rebuild` before `main` becomes the default branch, then start a rebuild by hand
 - Step 16: the upgrade guide says that v2 has no speed test yet
