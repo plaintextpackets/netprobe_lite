@@ -7,6 +7,7 @@ from prometheus_client import CollectorRegistry, generate_latest
 import presentation
 from netprobe.dns_servers import Lookup, ServerReport
 from netprobe.metrics import Collector
+from netprobe.outages import Status
 from netprobe.ping import DOWN_AFTER, Ping, SiteReport, calculate_stats
 from netprobe.settings import DEFAULTS
 from netprobe.web import Connection, WebReport
@@ -41,8 +42,11 @@ class Fake:
         self.clock = lambda: NOW
 
 
-def families(sites, servers=None, web=()):
-    return list(Collector(DEFAULTS, Fake(sites), Fake(dns() if servers is None else servers), Fake(web)).collect())
+NO_OUTAGE = Fake((Status(None), (), ()))
+
+
+def families(sites, servers=None, web=(), outages=NO_OUTAGE):
+    return list(Collector(DEFAULTS, Fake(sites), Fake(dns() if servers is None else servers), Fake(web), outages).collect())
 
 
 def collect(sites, servers=None, web=()):
@@ -102,7 +106,7 @@ def test_same_numbers_as_v1(v1, seed):
     for family in v1(sites, servers):
         for sample in family.samples:
             assert ours.pop((sample.name, *sample.labels.values())) == pytest.approx(sample.value, abs=1e-5)
-    assert {name for name, *_ in ours} <= {"Site_Up", "Address_Up", "Ping_Blocked", "DNS_Lookups_total", "DNS_Failures_total"}
+    assert {name for name, *_ in ours} <= {"Site_Up", "Address_Up", "Ping_Blocked", "Internet_Up", "Outage_Cause", "DNS_Lookups_total", "DNS_Failures_total"}
 
 
 def test_same_names_types_and_labels_as_v1(v1):
@@ -192,7 +196,7 @@ def test_no_score_when_ping_is_blocked(seconds, caplog):
 
 def test_blocked_ping_is_logged_once(caplog):
     caplog.set_level("INFO")
-    blocked = Fake([site("a", silent=[(300, 0)])]), Fake(dns()), Fake([web("a", *WORKS)])
+    blocked = Fake([site("a", silent=[(300, 0)])]), Fake(dns()), Fake([web("a", *WORKS)]), NO_OUTAGE
     collector = Collector(DEFAULTS, *blocked)
     list(collector.collect())
     list(collector.collect())
@@ -268,7 +272,8 @@ def test_connection_that_waited_for_the_end_of_an_outage_does_not_hide_it():
 
 def test_nothing_is_reported_without_results():
     unknown = [SiteReport(name, None, None, None, None, None, ()) for name in "ab"]
-    metrics = collect(unknown, [ServerReport(DEFAULTS.my_dns_server, None, 0, 0, None, ())])
+    families_found = families(unknown, [ServerReport(DEFAULTS.my_dns_server, None, 0, 0, None, ())], outages=Fake((None, (), ())))
+    metrics = {(sample.name, *sample.labels.values()): sample.value for family in families_found for sample in family.samples}
     assert metrics == {("Address_Up", "1.1.1.1"): 1, ("DNS_Lookups_total", "My_DNS_Server"): 0, ("DNS_Failures_total", "My_DNS_Server"): 0}
 
 
@@ -298,9 +303,16 @@ def test_new_metrics():
     assert (metrics["DNS_Lookups_total", "Google_DNS"], metrics["DNS_Failures_total", "Google_DNS"]) == (6, 1)
 
 
+@pytest.mark.parametrize("cause,up,shown", [(None, 1, [0, 0, 0]), ("connection", 0, [1, 0, 0]), ("dns", 0, [0, 1, 0]), ("sites", 0, [0, 0, 1])])
+def test_outage_metrics(cause, up, shown):
+    found = {family.name: family for family in families(HEALTHY, outages=Fake((Status(cause, NOW), (), ())))}
+    assert found["Internet_Up"].samples[0].value == up
+    assert [sample.value for sample in found["Outage_Cause"].samples] == shown
+
+
 def test_prometheus_text():
     registry = CollectorRegistry()
-    registry.register(Collector(DEFAULTS, Fake(HEALTHY[:1]), Fake(dns()), Fake([web("a", (5, True))])))
+    registry.register(Collector(DEFAULTS, Fake(HEALTHY[:1]), Fake(dns()), Fake([web("a", (5, True))]), NO_OUTAGE))
     text = generate_latest(registry).decode()
     assert 'Network_Stats{target="a",type="loss"} 0.0' in text
     assert 'DNS_Stats{server="My_DNS_Server"} 20.0' in text

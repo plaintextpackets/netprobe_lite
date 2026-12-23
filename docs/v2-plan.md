@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 8 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 9 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -80,6 +80,18 @@ How web connections and blocked pings work, settled in step 8:
 - If the internet goes down while ping is blocked, the score goes to 0 once the web connections fail as well, which takes up to about 15 seconds
 - 1.1.1.1 and 8.8.8.8 are pinged as well. They aren't part of the score, and are there for step 9 to tell a lost connection from failed name lookups
 - New metrics: `Web_Up{target}`, `Web_Connection_Time{target}` in milliseconds without the name lookup, `Address_Up{target}` and `Ping_Blocked`
+
+How outages work, settled in step 9:
+
+- There is an outage when half or more of the sites are down, or when the user's own DNS server fails twice in a row. A DNS server that hasn't worked since Netprobe started doesn't count, as the setting is more likely wrong
+- The likely cause is `connection` (nothing can be reached), `dns` (name lookups fail, but the connection works) or `sites` (most sites are down, but something else can be reached). If it changes, the most serious one counts. Step 10 can split `connection` into home network and provider
+- An outage starts with the last reply before it, not when it is noticed. Those shorter than 10 seconds aren't noticed
+- The list is kept in `/data/outages.json`, for which the compose file needs a volume (step 11). Without one, Netprobe works but forgets the list, and says so in the log. It keeps 400 days
+- Time in which nothing could be measured for a minute or more is listed as unknown, for example when Netprobe wasn't running or the computer slept. An outage that this interrupts is marked as having no known end, and what follows is a new outage without a known start
+- If the power fails, the end of the last run is known to within a minute
+- A Raspberry Pi has the wrong time after a power cut until the internet is back. Until the connection has worked for 10 minutes, a change of the clock also corrects what was noted since the start
+- A damaged file is kept under another name, and saving never holds up the pings
+- New metrics: `Internet_Up` is 0 during any outage, and `Outage_Cause{cause}` shows the likely cause. How the dashboard gets the list itself is for step 12
 
 Optional:
 
@@ -175,5 +187,5 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
-- Step 9: where the outage list is stored so that it survives a restart. Time when Netprobe wasn't running is unknown, not uptime
+- Step 12: how the dashboard shows the list of outages, as Grafana can't read a file
 - Step 12: the limits for good, poor and down, and for each activity rating

@@ -184,26 +184,26 @@ class Pinger:
                     site.next_ping += INTERVAL * (math.floor((now - site.next_ping) / INTERVAL) + 1)
                 self.forget_old(site, now)
 
-    def report(self):
-        """The sites from the settings."""
-        return self.report_on(self.sites)
+    def report(self, with_pings=True):
+        """The sites from the settings. Without the pings and their statistics it is quick enough to ask for all the time."""
+        return self.report_on(self.sites, with_pings)
 
-    def report_addresses(self):
+    def report_addresses(self, with_pings=True):
         """The addresses that are only there to tell a lost connection from failed name lookups."""
-        return self.report_on(self.addresses)
+        return self.report_on(self.addresses, with_pings)
 
-    def report_on(self, targets):
+    def report_on(self, targets, with_pings):
         with self.lock:
             now = self.clock()
             return [
                 SiteReport(
                     site=site.name,
-                    stats=None if site.down is None else calculate_stats(site.pings, now),
+                    stats=None if site.down is None or not with_pings else calculate_stats(site.pings, now),
                     down=site.down,
                     since=site.since,
                     address=site.address,
                     lookup_failing_since=site.lookup_failing_since,
-                    pings=tuple(Ping(ping.sent, ping.number, ping.reply_time) for ping in site.pings),
+                    pings=tuple(Ping(ping.sent, ping.number, ping.reply_time) for ping in site.pings) if with_pings else (),
                 )
                 for site in targets
             ]
@@ -283,7 +283,7 @@ class Pinger:
         site.silent_since = max(received, site.silent_since or 0) # Replies can arrive out of order
         if site.down is not False:
             if site.down:
-                log.info("%s is up again after %.0f seconds", site.name, received - site.since)
+                log.info("%s answers pings again after %.0f seconds", site.name, received - site.since)
             site.down, site.since = False, received
 
     def check_down(self, site, now):
@@ -291,7 +291,7 @@ class Pinger:
             site.down, site.since = True, site.silent_since
             if site.next_lookup is not None: # Its address may have changed
                 site.next_lookup = now
-            log.warning("%s is down", site.name)
+            log.warning("%s doesn't answer pings", site.name)
 
     def forget_old(self, site, now):
         while site.pings and site.pings[0].sent < now - HISTORY:

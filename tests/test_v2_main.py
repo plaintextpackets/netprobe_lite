@@ -35,6 +35,17 @@ class FakeWebTester:
         self.steps += 1
 
 
+class FakeOutageWatcher:
+    def __init__(self, *args):
+        self.args, self.steps, self.closed = args, 0, False
+
+    def step(self):
+        self.steps += 1
+
+    def close(self):
+        self.closed = True
+
+
 def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monkeypatch, caplog):
     (tmp_path / "config.yml").write_text("sites: [a.example, b.example]\ndns: {test_site: c.example, servers: [], my_server: {address: 10.0.0.1, port: 54}}")
     (tmp_path / ".env").write_text("SITES=old.example")
@@ -49,6 +60,8 @@ def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monk
     served = []
     monkeypatch.setattr(main, "serve", lambda *args: served.append(args))
     monkeypatch.setattr(main, "WebTester", FakeWebTester)
+    monkeypatch.setattr(main, "OutageWatcher", FakeOutageWatcher)
+    monkeypatch.setattr(main, "Storage", lambda: "the storage")
     testers = []
     monkeypatch.setattr(main, "DnsTester", lambda *args: testers.append(FakeDnsTester(*args)) or testers[0])
     with caplog.at_level(logging.INFO):
@@ -58,6 +71,9 @@ def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monk
     assert served[0][1:3] == (created[0], testers[0])
     assert served[0][3].sites == created[0].sites
     assert served[0][3].steps == 1
+    outages = served[0][4]
+    assert outages.args == (created[0], testers[0], served[0][3], DnsServer("My_DNS_Server", "10.0.0.1", 54), "the storage")
+    assert (outages.steps, outages.closed) == (1, True)
     assert created[0].addresses == ("1.1.1.1", "8.8.8.8")
     assert (testers[0].name, testers[0].servers, testers[0].steps) == ("c.example", (DnsServer("My_DNS_Server", "10.0.0.1", 54),), 1)
     assert "WARNING" in caplog.text and "old settings in .env" in caplog.text
@@ -78,4 +94,4 @@ def test_port_in_use_stops_the_start(monkeypatch):
     monkeypatch.setattr(main, "REGISTRY", CollectorRegistry())
     monkeypatch.setattr(main.Collector, "collect", lambda self: [])
     with pytest.raises(SystemExit, match="port 5000 can't be opened"):
-        main.serve(DEFAULTS, None, None, None)
+        main.serve(DEFAULTS, None, None, None, None)
