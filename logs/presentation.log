@@ -1,6 +1,0 @@
-2026-12-23 13:19:29 ERROR Could not read from Redis
-2026-12-23 13:19:29 ERROR Redis is down
-2026-12-23 18:20:37 ERROR Could not read from Redis
-2026-12-23 18:20:37 ERROR Error -3 connecting to redis:6379. Temporary failure in name resolution.
-2026-12-23 13:40:52 ERROR Could not read from Redis
-2026-12-23 13:40:52 ERROR Redis is down
