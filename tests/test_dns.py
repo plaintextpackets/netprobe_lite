@@ -1,6 +1,7 @@
 import errno
 import socket
 import threading
+from types import SimpleNamespace
 
 import dns.flags
 import dns.message
@@ -8,7 +9,7 @@ import dns.rcode
 import dns.rrset
 import pytest
 
-from netprobe.dns_servers import DnsTester, Lookup, LookupFailed, look_up
+from netprobe.dns_servers import Client, DnsTester, Lookup, LookupFailed
 from netprobe.settings import DnsServer
 
 START = 1000.0
@@ -59,7 +60,7 @@ ADDRESS = ("b.example.", 60, "IN", "A", "10.1.1.1")
     lambda query: [b"nonsense", reply(dns.message.make_query("a.example", "A", id=query.id ^ 1), ADDRESS), reply(query, ADDRESS)],
 ])
 def test_working_lookup_on_a_custom_port(serve, answer):
-    assert 0 <= look_up("a.example", serve(answer)) < 5
+    assert 0 <= Client(serve(answer)).look_up("a.example") < 5
 
 
 @pytest.mark.parametrize("answer,error", [
@@ -69,7 +70,7 @@ def test_working_lookup_on_a_custom_port(serve, answer):
 ])
 def test_unusable_answer_is_a_failure(serve, answer, error):
     with pytest.raises(LookupFailed, match=error) as caught:
-        look_up("a.example", serve(answer))
+        Client(serve(answer)).look_up("a.example")
     assert caught.value.answered
 
 
@@ -79,8 +80,108 @@ def test_unusable_answer_is_a_failure(serve, answer, error):
 ])
 def test_no_reply_is_a_failure(serve, answer):
     with pytest.raises(LookupFailed, match="no reply") as caught:
-        look_up("a.example", serve(answer), timeout=0.1)
+        Client(serve(answer)).look_up("a.example", timeout=0.1)
     assert not caught.value.answered
+
+
+class FakeServer:
+    """Answers on this computer, except to the ports that Docker Desktop would have made useless."""
+
+    def __init__(self):
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("127.0.0.1", 0))
+        self.server = DnsServer("Local", "127.0.0.1", self.socket.getsockname()[1])
+        self.lookups, self.dead, self.works = [], set(), True
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def work(self):
+        while True:
+            try:
+                data, client = self.socket.recvfrom(512)
+            except ConnectionResetError: # Windows tells when a client is gone
+                continue
+            except OSError:
+                return
+            self.lookups.append(client[1])
+            if self.works and client[1] not in self.dead:
+                self.socket.sendto(reply(dns.message.from_wire(data), ADDRESS), client)
+
+
+@pytest.fixture
+def server():
+    fake = FakeServer()
+    yield fake
+    fake.socket.close()
+
+
+def fails(client):
+    with pytest.raises(LookupFailed, match="no reply"):
+        client.look_up("a.example", timeout=0.1)
+
+
+def test_all_lookups_use_the_same_port(server):
+    client = Client(server.server)
+    for _ in range(20):
+        client.look_up("a.example")
+    assert len(server.lookups) == 20 and len(set(server.lookups)) == 1
+
+
+def test_port_that_stops_working_is_replaced_after_one_failure(server):
+    client = Client(server.server)
+    client.look_up("a.example")
+    [first] = server.dead = set(server.lookups)
+    fails(client)
+    client.look_up("a.example")
+    client.look_up("a.example")
+    assert server.lookups[:2] == [first, first]
+    assert server.lookups[-1] != first and len(client.sockets) == 1
+
+
+def test_one_port_is_left_after_a_lost_packet(server):
+    client = Client(server.server)
+    client.look_up("a.example")
+    server.works = False
+    fails(client)
+    server.works = True
+    client.look_up("a.example")
+    [connection], port = client.sockets, client.sockets[0].getsockname()[1]
+    client.look_up("a.example")
+    assert client.sockets == [connection] and server.lookups[-1] == port
+
+
+def test_long_outage_does_not_use_up_sockets(server):
+    client = Client(server.server)
+    client.look_up("a.example")
+    server.works = False
+    for _ in range(5):
+        fails(client)
+    assert len(client.sockets) == 2 and server.lookups.count(server.lookups[0]) == 6
+    server.works = True
+    client.look_up("a.example")
+    assert len(client.sockets) == 1
+
+
+def test_late_reply_does_not_count_for_the_next_lookup(serve):
+    replies = []
+    client = Client(serve(lambda query: replies.append(query) or []))
+    fails(client)
+    [connection], server = client.sockets, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    with server: # The same server, but too late
+        server.bind(("127.0.0.1", 0))
+        connection.connect(server.getsockname())
+        server.sendto(reply(replies[0], ADDRESS), connection.getsockname())
+        client.server = DnsServer("Local", *server.getsockname())
+        fails(client)
+
+
+def test_nothing_listens_there():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as unused:
+        unused.bind(("127.0.0.1", 0))
+        port = unused.getsockname()[1]
+    client = Client(DnsServer("Local", "127.0.0.1", port))
+    for _ in range(3):
+        with pytest.raises((OSError, LookupFailed)):
+            client.look_up("a.example", timeout=0.5)
 
 
 # The schedule and counting, with a pretend clock
@@ -93,7 +194,12 @@ class Run:
         self.durations = {} # Server: how long until its lookup ends, if not at once
         self.asked = [] # (time, server)
         self.running = [] # (end, work)
-        self.tester = DnsTester("a.example", servers, self.look_up, self.start, lambda: self.now)
+        self.clients = [] # (time, server)
+        self.tester = DnsTester("a.example", servers, self.new_client, self.start, lambda: self.now)
+
+    def new_client(self, server):
+        self.clients.append((self.now, server))
+        return SimpleNamespace(look_up=lambda name: self.look_up(name, server))
 
     def look_up(self, name, server):
         assert name == "a.example"
@@ -193,6 +299,7 @@ def test_sleeping_computer_is_not_a_failure():
     run.results[ONE], run.durations[ONE] = 0.02, 1
     run.tester.step()
     assert run.tester.report()[0].latest is None # Too old
+    assert run.clients == [(START, ONE), (run.now, ONE)] # Its port has rested for too long
     run.results[ONE] = NO_REPLY
     run.running[0][1]() # The one from before the sleep ends
     run.running.pop(0)
