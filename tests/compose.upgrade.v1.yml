@@ -15,6 +15,9 @@ x-target: &target
   networks:
     - netprobe-net
 
+x-environment: &environment
+  PYTHONDONTWRITEBYTECODE: "1" # On Linux, only root could delete those files afterwards
+
 services:
   redis:
     container_name: netprobe-test-v2-redis
@@ -25,14 +28,17 @@ services:
   netprobe:
     container_name: netprobe-test-v2-probe
     pull_policy: missing
+    environment: *environment
 
   speedtest:
     container_name: netprobe-test-v2-speedtest
     pull_policy: missing
+    environment: *environment
 
   presentation:
     container_name: netprobe-test-v2-presentation
     pull_policy: missing
+    environment: *environment
 
   prometheus:
     image: ${OLD_PROMETHEUS:-prom/prometheus:v2.51.2}

@@ -74,8 +74,10 @@ class Install(Stack):
 
 def install_v1(stack):
     for name in V1_FILES:
-        copy = shutil.copytree if (ROOT / name).is_dir() else shutil.copy
-        copy(ROOT / name, stack.folder / name)
+        if (ROOT / name).is_dir():
+            shutil.copytree(ROOT / name, stack.folder / name, ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            shutil.copy(ROOT / name, stack.folder / name)
     env = (stack.folder / ".env").read_text(encoding="utf-8")
     for old, new in EDITS.items():
         assert old in env, old
