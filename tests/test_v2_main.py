@@ -9,8 +9,9 @@ from netprobe.settings import DEFAULTS, DnsServer
 
 
 class FakePinger:
-    def __init__(self, sites, addresses, on_step):
+    def __init__(self, sites, addresses, router, on_step):
         self.sites, self.addresses, self.on_step, self.closed = sites, addresses, on_step, False
+        self.router = router
 
     def step(self):
         self.on_step()
@@ -47,14 +48,14 @@ class FakeOutageWatcher:
 
 
 def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monkeypatch, caplog):
-    (tmp_path / "config.yml").write_text("sites: [a.example, b.example]\ndns: {test_site: c.example, servers: [], my_server: {address: 10.0.0.1, port: 54}}")
+    (tmp_path / "config.yml").write_text("router: 192.168.1.1\nsites: [a.example, b.example]\ndns: {test_site: c.example, servers: [], my_server: {address: 10.0.0.1, port: 54}}")
     (tmp_path / ".env").write_text("SITES=old.example")
     monkeypatch.chdir(tmp_path)
     handlers, created = {}, []
     monkeypatch.setattr(main.signal, "signal", handlers.__setitem__)
 
-    def create(sites, addresses):
-        created.append(FakePinger(sites, addresses, on_step=lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)))
+    def create(sites, addresses, router):
+        created.append(FakePinger(sites, addresses, router, on_step=lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)))
         return created[0]
     monkeypatch.setattr(main, "Pinger", create)
     served = []
@@ -74,6 +75,7 @@ def test_starts_with_the_settings_logs_warnings_and_stops_cleanly(tmp_path, monk
     outages = served[0][4]
     assert outages.args == (created[0], testers[0], served[0][3], DnsServer("My_DNS_Server", "10.0.0.1", 54), "the storage")
     assert (outages.steps, outages.closed) == (1, True)
+    assert created[0].router == "192.168.1.1"
     assert created[0].addresses == ("1.1.1.1", "8.8.8.8")
     assert (testers[0].name, testers[0].servers, testers[0].steps) == ("c.example", (DnsServer("My_DNS_Server", "10.0.0.1", 54),), 1)
     assert "WARNING" in caplog.text and "old settings in .env" in caplog.text

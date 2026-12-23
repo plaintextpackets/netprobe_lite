@@ -45,6 +45,16 @@ class Collector:
                     up.add_metric([target.site], 0 if target.down else 1)
             yield up
 
+        router = self.pinger.report_router()
+        if router and router.down is not None:
+            yield GaugeMetricFamily("Router_Up", "1 if the user's router answers pings, 0 after 10 seconds without a reply", value=0 if router.down else 1)
+        if router and router.stats:
+            router_stats = GaugeMetricFamily("Router_Stats", "Latency, loss and jitter from the probe to the user's router", labels=["type"])
+            for kind in ("latency", "loss", "jitter"):
+                if getattr(router.stats, kind) is not None:
+                    router_stats.add_metric([kind], getattr(router.stats, kind))
+            yield router_stats
+
         web_up = GaugeMetricFamily("Web_Up", "1 if the last secure connection to the site worked, 0 if it failed", labels=["target"])
         web_time = GaugeMetricFamily("Web_Connection_Time", "Milliseconds to make a secure connection to the site, without the name lookup", labels=["target"])
         for report in web:

@@ -75,10 +75,10 @@ def network():
 
 
 class Run:
-    def __init__(self, network, *sites, addresses=()):
+    def __init__(self, network, *sites, addresses=(), router=None):
         self.network = network
         self.waiting = [] # (time, work) of lookups that take a while
-        self.pinger = Pinger(sites, addresses, network.open, network.find_addresses, self.start, network.clock, network.sleep)
+        self.pinger = Pinger(sites, addresses, router, network.open, network.find_addresses, self.start, network.clock, network.sleep)
 
     def start(self, work):
         name = next(site.name for site in self.pinger.sites if site.looking_up and site.name not in [n for _, n, _ in self.waiting])
@@ -411,6 +411,24 @@ def test_addresses_are_pinged_but_kept_apart_from_the_sites(network, run):
     assert [(report.site, report.down) for report in pinger.pinger.report()] == [("10.0.0.2", True)]
     assert [(report.site, report.down) for report in pinger.pinger.report_addresses()] == [("10.0.0.1", False)]
     assert network.looked_up == []
+
+
+def test_router_is_pinged_but_kept_apart_from_the_sites(network, run):
+    network.delays = {"192.168.1.1": lambda now: 0.002 if now > START + 40 else []}
+    pinger = run("10.0.0.2", addresses=["10.0.0.1"], router="192.168.1.1")
+    pinger.until(30)
+    router = pinger.pinger.report_router()
+    assert (router.site, router.down, router.has_answered, router.stats.loss) == ("192.168.1.1", True, False, 100)
+    pinger.until(45)
+    router = pinger.pinger.report_router()
+    assert (router.down, router.has_answered) == (False, True)
+    assert [report.site for report in pinger.pinger.report() + pinger.pinger.report_addresses()] == ["10.0.0.2", "10.0.0.1"]
+
+
+def test_no_router(run):
+    pinger = run("10.0.0.2", addresses=["10.0.0.1"]).pinger
+    assert pinger.report_router() is None
+    assert len(pinger.targets) == 2
 
 
 def test_lookup_threads_do_not_block_stopping(monkeypatch):

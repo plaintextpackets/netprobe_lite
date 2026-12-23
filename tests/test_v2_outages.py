@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -32,8 +33,8 @@ def web(*results):
 UP, DOWN = site("1.1.1.1"), site("1.1.1.1", down=True)
 
 
-def status(sites, connections={}, addresses=(UP, UP), lookups=dns(), **options):
-    found = find_status(sites, connections, addresses, lookups, **options)
+def status(sites, connections={}, addresses=(UP, UP), lookups=dns(), router=None, **options):
+    found = find_status(sites, connections, addresses, router, lookups, **options)
     return found and (found.cause, found.since)
 
 
@@ -47,6 +48,26 @@ def test_all_is_well():
 def test_connection_is_lost():
     sites = [site(name, True, since) for name, since in (("a", 10), ("b", 11), ("c", 12))]
     assert status(sites, addresses=(DOWN, DOWN)) == ("connection", 11) # When half of the sites were down
+
+
+def router(down, has_answered=True):
+    return replace(site("192.168.1.1", down), has_answered=has_answered)
+
+
+@pytest.mark.parametrize("report,cause", [
+    (router(True), "home"),
+    (router(False), "provider"),
+    (router(None), "connection"),
+    (router(True, has_answered=False), "connection"), # It may just not answer pings
+    (None, "connection"),
+])
+def test_router_tells_home_from_provider(report, cause):
+    assert status([site("a", True, 10)], addresses=(DOWN, DOWN), router=report) == (cause, 10)
+
+
+def test_router_alone_is_not_an_outage():
+    assert status([site("a")], router=router(True)) == (None, None)
+    assert status([site("a", True, 10)], router=router(True)) == ("sites", 10) # An address still answers
 
 
 def test_fewer_than_half_down_is_not_an_outage():
@@ -111,7 +132,7 @@ def test_dns_server_that_never_worked_is_not_an_outage():
 class Run:
     def __init__(self, folder, date=DATE):
         self.now, self.date = BOOT, date # They go on together, but the date can also be changed
-        self.sites, self.addresses, self.lookups = [site("a", None)], (DOWN,), dns()
+        self.sites, self.addresses, self.lookups, self.router = [site("a", None)], (DOWN,), dns(), None
         self.storage = Storage(folder, start=lambda work: work())
         self.watcher = OutageWatcher(self, self, self, MINE, self.storage, lambda: self.now, lambda: self.date)
 
@@ -120,6 +141,9 @@ class Run:
 
     def report_addresses(self, with_pings):
         return self.addresses
+
+    def report_router(self, with_pings):
+        return self.router
 
     def for_(self, seconds, state=None):
         """Goes on for a while: "up", "down" (since now), "unknown", or as it was."""
@@ -173,6 +197,63 @@ def test_the_most_serious_cause_counts(tmp_path):
         run.sites, run.addresses = [site("a", True, BOOT + 100)], state
         run.for_(20)
         assert run.outages == [(100, None, cause, True, True)]
+
+
+def test_restarting_the_router_does_not_change_the_cause(tmp_path):
+    run = Run(tmp_path)
+    run.router = router(False)
+    run.for_(100, "up")
+    run.for_(60, "down")
+    run.router = router(True)
+    run.for_(60)
+    assert run.watcher.report()[0].cause == "provider"
+    run.router = router(False)
+    run.for_(60)
+    run.for_(5, "up")
+    assert run.outages == [(100, 280, "provider", True, True)]
+
+
+def test_provider_problem_after_a_problem_at_home_is_one_outage(tmp_path):
+    run = Run(tmp_path) # A router that restarts and then needs a while to connect
+    run.router = router(False)
+    run.for_(100, "up")
+    run.router = router(True)
+    run.for_(60, "down")
+    run.router = router(False)
+    run.for_(60)
+    assert run.outages == [(100, None, "home", True, True)]
+
+
+def test_router_may_go_down_a_moment_after_the_sites(tmp_path, caplog):
+    run = Run(tmp_path)
+    run.router = router(False)
+    run.for_(100, "up")
+    run.for_(1, "down")
+    run.router = router(True)
+    run.for_(60)
+    assert run.outages == [(100, None, "home", True, True)]
+    assert "provider" not in caplog.text
+
+
+def test_home_is_still_noticed_after_another_problem(tmp_path):
+    run = Run(tmp_path)
+    run.router = router(False)
+    run.for_(100, "up")
+    run.sites = [site("a", True, BOOT + 100)] # But an address still answers
+    run.for_(60)
+    run.router, run.addresses = router(True), (DOWN,)
+    run.for_(10)
+    assert run.outages == [(100, None, "home", True, True)]
+
+
+@pytest.mark.parametrize("report,warned", [(router(True, has_answered=False), 1), (router(False), 0), (None, 0)])
+def test_router_that_never_answers_is_logged_once(tmp_path, caplog, report, warned):
+    run = Run(tmp_path)
+    run.router = report
+    run.for_(30, "up")
+    run.for_(30, "down")
+    run.for_(30, "up")
+    assert caplog.text.count("Check its address") == warned
 
 
 def test_more_serious_cause_can_have_started_earlier(tmp_path):
@@ -378,4 +459,4 @@ def test_old_outages_are_forgotten(tmp_path):
 
 
 def test_every_cause_has_a_text():
-    assert set(CAUSES) == {"connection", "dns", "sites"}
+    assert set(CAUSES) == {"home", "connection", "provider", "dns", "sites"}
