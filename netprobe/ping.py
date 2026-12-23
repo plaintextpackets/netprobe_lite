@@ -101,17 +101,24 @@ class Site:
     lookup_failing_since: float | None = None
 
 
-def calculate_stats(pings, now):
-    decided = [ping for ping in pings if now - REPLY_WAIT - WINDOW < ping.sent <= now - REPLY_WAIT]
-    if len(decided) < MIN_PINGS:
-        return None
-    times = [ping.reply_time * 1000 for ping in decided if ping.answered]
+def decided_pings(pings, now):
+    """The 60 seconds of pings that had their full time to be answered."""
+    return [ping for ping in pings if now - REPLY_WAIT - WINDOW < ping.sent <= now - REPLY_WAIT]
+
+
+def statistics_of(pings):
+    times = [ping.reply_time * 1000 for ping in pings if ping.answered]
     return Stats(
-        loss=100 * (len(decided) - len(times)) / len(decided),
+        loss=100 * (len(pings) - len(times)) / len(pings),
         latency=statistics.fmean(times) if times else None,
         jitter=statistics.pstdev(times) if times else None,
-        pings=len(decided),
+        pings=len(pings),
     )
+
+
+def calculate_stats(pings, now):
+    decided = decided_pings(pings, now)
+    return statistics_of(decided) if len(decided) >= MIN_PINGS else None
 
 
 def find_addresses(name):

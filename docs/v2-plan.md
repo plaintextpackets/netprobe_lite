@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 6 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 7 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -61,6 +61,16 @@ How DNS tests work, settled in step 6:
 - Whether the server answered at all is kept, for step 9. A router that answers with an error can be reached, so the fault is further away
 - If Netprobe's own computer refuses to do the lookup, or was asleep, nothing is reported
 - Each lookup is kept in memory for 5 minutes
+
+How the score and `/metrics` work, settled in step 7:
+
+- Results are served on port 5000, as in v1. For the same results, the metrics and the score are the same as v1's
+- The rule about fewer than half of the sites being down is applied to each lost ping, not to the whole 60 seconds. A ping is left out of the score and the `all` averages if its site was silent for 10 seconds or more while more than half of the sites were answering. So one site that goes down or comes back never dents the score, not even in its first seconds. Its own metrics still show the loss
+- Shorter losses at one site count as normal packet loss
+- When every site is down, the score is 0 and the `all` loss is 100% at once, as in v1. After a total outage ends, its lost pings lower the score until they are more than 60 seconds old
+- Without a DNS result, for example just after the computer slept, DNS takes nothing off the score. A failed lookup does, as in v1
+- New metrics: `Site_Up{target}` is 1 or 0. `DNS_Lookups_total{server}` and `DNS_Failures_total{server}` count since Netprobe started
+- `Speed_Stats` comes with the speed test in step 15
 
 Optional:
 
@@ -156,7 +166,6 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
-- Step 7: what the score shows when ping is blocked but the web works. v1 gives 0. Showing no score and saying that ping is blocked seems more honest
-- Step 7: how a site that has just gone down or come back affects the 60 second averages, so that one failing site doesn't dent the score
+- Step 8: what the score shows when ping is blocked but the web works, as that can only be noticed once web connections are checked. Until then it is 0, as in v1. Showing no score and saying that ping is blocked seems more honest
 - Step 9: where the outage list is stored so that it survives a restart. Time when Netprobe wasn't running is unknown, not uptime
 - Step 12: the limits for good, poor and down, and for each activity rating
