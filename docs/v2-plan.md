@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 4 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 5 are built. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -39,6 +39,19 @@ On by default:
 - Ping by address, such as 1.1.1.1, to tell a lost connection from failed name lookups
 - DNS failures are counted separately. `DNS_Stats` still reports 5000 for a failed lookup, as in v1
 - Outages: start, length and likely cause, recorded by Netprobe
+
+How pings work, settled in step 5:
+
+- Python sends the pings itself, without the `ping` program or a new dependency. It uses a ping socket that needs no permissions, which Docker 20.10 and later allow, and falls back to one that needs `NET_RAW`, which Docker grants by default. Only an older Docker with that permission removed can't ping, and Netprobe then reports nothing and logs why
+- Tested on amd64, and on arm64 and arm/v7 through emulation only. Older Docker was simulated by turning off the first kind of socket
+- A ping without a reply within 5 seconds is lost. A later reply doesn't change that, but shows that the site is up
+- The 60 second window ends 5 seconds ago, so that every ping in it had its full time to be answered. Including newer ones would make loss look too low
+- Nothing is reported until 20 results exist, about 25 seconds after starting. With fewer, one lost ping would look like a serious problem. The up/down state is known sooner
+- Names are looked up again every 5 minutes, and every 10 seconds after a failure or while the site is down. The address only changes if the DNS server no longer lists it, or if the site is down and has another one
+- If a lookup fails for a site that already has an address, that address is still pinged and its results count, as the connection may be fine. The failed lookup is kept separately for steps 6 and 9. A site that never had an address has 100% loss
+- A name that the DNS server answers with 0.0.0.0, as ad blockers do, counts as not found. Pinging that address would reach Netprobe's own container
+- After a pause of more than 5 seconds, such as the computer sleeping, the time in between is unknown and not an outage. Each site is neither up nor down until it replies, or doesn't for 10 seconds
+- Each ping is kept in memory for 5 minutes, for steps 7 and 9
 
 Optional:
 
