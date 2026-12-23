@@ -1,0 +1,36 @@
+# Weekly pull requests for new versions of what Netprobe uses. GitHub reads this file from the default branch.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      python: {patterns: ["*"]}
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}
+
+  # v1. Only small updates, as it gets no new features
+  - package-ecosystem: pip
+    directory: /
+    target-branch: master
+    schedule: {interval: weekly}
+    groups:
+      python-v1: {patterns: ["*"]}
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: master
+    schedule: {interval: weekly}
+    groups:
+      actions-v1: {patterns: ["*"]}
