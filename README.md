@@ -21,7 +21,7 @@ To run Netprobe, you'll need a PC running Docker connected directly to your ISP 
 
 1. Netprobe requires the latest version of Docker. For instructions on installing Docker, see YouTube, it's super easy.
 
-2. Netprobe should be installed on a machine (the 'probe') which has a wired Ethernet connection to your primary ISP router. This ensures the tests are accurately measuring your ISP performance and excluding and interference from your home network. An old PC with Linux installed is a great option for this.
+2. Netprobe should be installed on a machine (the 'probe') which has a wired Ethernet connection to your primary ISP router. This ensures the tests are accurately measuring your ISP performance and excluding any interference from your home network. An old PC with Linux installed is a great option for this.
 
 ## Installation
 
@@ -88,7 +88,9 @@ By default the speed test feature is disabled as many users pay for bandwidth us
 SPEEDTEST_ENABLED="True"
 ```
 
-Note: speedtest.net has a limit on how frequently you can connection and run the test. If you set the test to run too frequently, you will receive errors. Recommend leaving the 'SPEEDTEST_INTERVAL' unchanged.
+Note: speedtest.net has a limit on how frequently you can connect and run the test. If you set the test to run too frequently, you will receive errors. Recommend leaving the 'SPEEDTEST_INTERVAL' unchanged.
+
+On Windows and Mac, Docker Desktop limits the speed that a container can reach, so a fast connection can show up much slower than it is. Compare with a speed test in your browser before relying on the results.
 
 ### Change Netprobe port
 
@@ -247,11 +249,19 @@ $ docker inspect netprobe-probe | grep Gateway
                     "Gateway": "192.168.208.1",
                     "IPv6Gateway": "", 
 ```
-3. Enter that IP (e.g. 182.168.208.1) into your .env file for 'DNS_NAMESERVER_4_IP='
+3. Enter that IP (e.g. 192.168.208.1) into your .env file for 'DNS_NAMESERVER_4_IP='
 
 Q. I constantly see one of my DNS servers at 5s latency, is this normal?
 
-A. 5s is the timeout for DNS queries in Netprobe Lite. If you see this happening for one specific IP, likely your machine is having issues using that DNS server (and so you shouldn't use it for home use).
+A. 5s means that the DNS query got no answer.
+
+On Docker Desktop, versions of Netprobe from before 23 December 2026 had a problem that made more and more queries fail, although the DNS server was fine. Run `git pull` and then `docker compose restart` to get the fix. A few queries can still fail right after that.
+
+If it still happens for one specific IP, likely your machine is having issues using that DNS server (and so you shouldn't use it for home use).
+
+Q. Why does amazon.com always show 100% packet loss?
+
+A. It doesn't answer pings anywhere, so your connection is fine. It's left out of the score as long as most of your other sites work. To get rid of it, replace it under 'SITES' in the .env file, then run `docker compose down` and `docker compose up -d`.
 
 Q. How do websites that are down affect my score?
 
