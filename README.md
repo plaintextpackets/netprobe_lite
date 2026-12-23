@@ -88,7 +88,7 @@ By default the speed test feature is disabled as many users pay for bandwidth us
 SPEEDTEST_ENABLED="True"
 ```
 
-Note: speedtest.net has a limit on how frequently you can connection and run the test. If you set the test to run too frequently, you will receive errors. Recommend leaving the 'SPEEEDTEST_INTERVAL' unchanged.
+Note: speedtest.net has a limit on how frequently you can connection and run the test. If you set the test to run too frequently, you will receive errors. Recommend leaving the 'SPEEDTEST_INTERVAL' unchanged.
 
 ### Change Netprobe port
 
@@ -117,7 +117,7 @@ Change 8.8.8.8 to the IP of the DNS server you use, then restart the application
 
 Some users have their own Grafana instance running and would like to ingest Netprobe statistics there rather than running Grafana in Docker. To do this:
 
-1. In the compose.yaml file, add a port mapping to the Prometheus deployment config:
+1. In the compose.yml file, add a port mapping to the Prometheus deployment config:
 
 ```
   prometheus:
@@ -127,7 +127,7 @@ Some users have their own Grafana instance running and would like to ingest Netp
 ```
 ... where XXXX is the port you wish to expose Prometheus on your host machine
 
-2. Remove all of the Grafana configuration from the compose.yaml file
+2. Remove all of the Grafana configuration from the compose.yml file
 
 3. Run Netprobe and then add a datasource to your existing Grafana as http://x.x.x.x:XXXX where x.x.x.x = IP of the probe machine running Docker
 
@@ -178,8 +178,9 @@ mkdir -p data/grafana data/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
     networks:
-      - custom_network  # Attach to the custom network
+      - netprobe-net
     user: "1000" # set this to the desired user with correct permissions to the bind mount
 
   grafana:
@@ -194,7 +195,7 @@ mkdir -p data/grafana data/prometheus
     ports:
       - '3001:3000'
     networks:
-      - custom_network  # Attach to the custom network
+      - netprobe-net
     user: "1000" # set this to the desired user with correct permissions to the bind mount
 ```
 
@@ -203,10 +204,10 @@ mkdir -p data/grafana data/prometheus
 
 ### Run on startup
 
-Netprobe will automatically restart itself after the host system is rebooted, provided that Docker is also launched on startup. If you want to disable this behavior, modify the 'restart' variables in the compose.yaml file to this: 
+Netprobe will automatically restart itself after the host system is rebooted, provided that Docker is also launched on startup. If you want to disable this behavior, modify the 'restart' variables in the compose.yml file to this: 
 
 ```
-restart: never
+restart: "no"
 ```
 
 ### Wipe all stored data
