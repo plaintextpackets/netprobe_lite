@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A `LICENSE` file, the PolyForm Noncommercial License 1.0.0. Netprobe is still free for non-commercial use, and commercial use still needs permission
+- A guide for contributors
+
 ## v1.4.4
 
 **Your score may drop after upgrading.** Earlier versions ignored any site that was completely unreachable, so outages were missing from the data. They are now counted.
