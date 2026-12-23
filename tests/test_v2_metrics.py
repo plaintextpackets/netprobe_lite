@@ -7,7 +7,7 @@ from prometheus_client import CollectorRegistry, generate_latest
 import presentation
 from netprobe.dns_servers import Lookup, ServerReport
 from netprobe.metrics import Collector
-from netprobe.outages import Status
+from netprobe.outages import Outage, Status
 from netprobe.ping import DOWN_AFTER, Ping, SiteReport, calculate_stats
 from netprobe.settings import DEFAULTS
 from netprobe.web import Connection, WebReport
@@ -107,7 +107,7 @@ def test_same_numbers_as_v1(v1, seed):
     for family in v1(sites, servers):
         for sample in family.samples:
             assert ours.pop((sample.name, *sample.labels.values())) == pytest.approx(sample.value, abs=1e-5)
-    assert {name for name, *_ in ours} <= {"Site_Up", "Address_Up", "Ping_Blocked", "Internet_Up", "Outage_Cause", "DNS_Lookups_total", "DNS_Failures_total"}
+    assert {name for name, *_ in ours} <= {"Site_Up", "Address_Up", "Ping_Blocked", "Internet_Up", "Outage_Cause", "DNS_Lookups_total", "DNS_Failures_total", "Connection_Status", "Area_Status", "Activity_Rating"}
 
 
 def test_same_names_types_and_labels_as_v1(v1):
@@ -330,6 +330,30 @@ def test_router_metrics():
 def test_no_router_metrics_without_a_router():
     assert not [name for name, *_ in collect(HEALTHY) if name.startswith("Router")]
     assert not [name for name, *_ in collect_with_router(SiteReport("192.168.1.1", None, None, None, None, None, ())) if name.startswith("Router")]
+
+
+def test_outage_list():
+    long_ago = [Outage(1000 + n, 1001 + n) for n in range(60)]
+    latest = [Outage(1_800_000_000, 1_800_000_090, "dns"), Outage(1_800_001_000, 1_800_001_010, "home", end_known=False), Outage(1_800_002_000, None, "provider")]
+    fakes = Fake(HEALTHY), Fake(dns()), Fake(()), Fake((Status("provider", NOW), (*long_ago, *latest), ()))
+    found = {family.name: family for family in Collector(DEFAULTS, *fakes, wall_time=lambda: 1_800_002_030).collect()}
+    listed = [(*sample.labels.values(), sample.value) for sample in found["Outage_Length"].samples]
+    assert len(listed) == 50
+    assert listed[-3:] == [
+        ("2027-01-15T08:00:00+00:00", "dns", "over", 90),
+        ("2027-01-15T08:16:40+00:00", "home", "uncertain", 10),
+        ("2027-01-15T08:33:20+00:00", "provider", "now", 30),
+    ]
+
+
+def test_answers():
+    good = collect(HEALTHY)
+    assert (good["Connection_Status",], good["Activity_Rating", "gaming"], good["Area_Status", "sites"]) == (2, 2, 2)
+    one_down = collect(HEALTHY[1:] + [site("x", silent=[(300, 0)])])
+    assert (one_down["Connection_Status",], one_down["Area_Status", "sites"]) == (2, 0)
+    blocked = collect([site(name, silent=[(300, 0)]) for name in "abcde"], web=[web(name, *WORKS) for name in "abcde"])
+    assert (blocked["Connection_Status",], blocked["Area_Status", "sites"]) == (3, 2)
+    assert ("Activity_Rating", "gaming") not in blocked
 
 
 def test_prometheus_text():

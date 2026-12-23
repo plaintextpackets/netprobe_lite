@@ -1,6 +1,6 @@
 # Netprobe v2 plan
 
-Status: design confirmed by the maintainer in December 2026. Steps 1 to 11 are built. Items under [To settle while building](#to-settle-while-building) are still open.
+Status: design confirmed by the maintainer in December 2026. Steps 1 to 11 are built, and the dashboard of step 12. Items under [To settle while building](#to-settle-while-building) are still open.
 
 ## Why
 
@@ -147,6 +147,18 @@ Stays in Grafana, refreshes itself, and is arranged by the questions people ask:
 5. Is there a pattern? Latency by hour and day
 6. Details: the v1 graphs, collapsed, with help text in tooltips
 
+How the dashboard works, settled in step 12:
+
+- Netprobe works out the answers itself, in `netprobe/ratings.py`, and Grafana only shows them as words. The limits are then in one place, are tested, and also work in someone's own Grafana. New metrics: `Connection_Status`, `Area_Status{area}` and `Activity_Rating{activity}`
+- The connection is good with a score of 80% or more, poor below that, and down during any outage. While ping is blocked it says that it works, without a rating
+- Video calls are good up to 1% loss, 150 ms latency and 30 ms jitter, and fair up to 3%, 300 ms and 50 ms. Gaming is good up to 1%, 50 ms and 15 ms, and fair up to 2%, 100 ms and 30 ms
+- A poor connection is put down to the home network if the router itself is slow (above 1% loss, 20 ms or 10 ms jitter), and otherwise to the provider. Without a router address it says that it can't tell
+- The list of outages is a metric, `Outage_Length{start,cause,state}`, for the latest 50. That needs no plugin, and starts and causes that are corrected later show up correctly
+- The page is one column on a phone, where the table must fit without scrolling sideways and the words must fit in their tiles
+- Current values always come from the last seconds. Grafana's last point on a line of 24 hours can be minutes old, and would show a healthy connection at the start of an outage
+- Streaming is left out until the speed test exists (step 16)
+- `tests/test_v2_dashboard.py` checks that every query finds a metric, and that the words and limits on the page match the code
+
 A separate provider report covers 30 days: uptime, outages and worst hours.
 
 ## License and contributions
@@ -207,7 +219,5 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 
 ## To settle while building
 
-- Step 12: how the dashboard shows the list of outages, as Grafana can't read a file
 - Step 13: what happens to v1's Redis, speed test and presentation containers in an upgrade. They keep running unless the user adds `--remove-orphans`
 - Step 14: when to delete the v1 files from `next` and give v2's their normal names
-- Step 12: the limits for good, poor and down, and for each activity rating

@@ -5,22 +5,25 @@ A metric is left out when there is nothing to report, which shows as a gap.
 """
 
 import logging
+import time
 
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
-from netprobe.outages import CAUSES
+from netprobe.outages import CAUSES, to_text
+from netprobe.ratings import rate_activities, rate_areas, rate_connection
 from netprobe.score import health_score, summarize
 
 log = logging.getLogger(__name__)
 
 PORT = 5000 # As in v1
 FAILED_LOOKUP = 5000 # Milliseconds, as in v1
+LISTED_OUTAGES = 50 # The latest ones
 
 
 class Collector:
-    def __init__(self, settings, pinger, dns_tester, web_tester, outages):
+    def __init__(self, settings, pinger, dns_tester, web_tester, outages, wall_time=time.time):
         self.settings, self.pinger, self.dns_tester, self.web_tester = settings, pinger, dns_tester, web_tester
-        self.outages = outages
+        self.outages, self.wall_time = outages, wall_time
         self.was_blocked = False
 
     def collect(self):
@@ -85,7 +88,7 @@ class Collector:
         yield lookups
         yield failures
 
-        status, _, _ = self.outages.report()
+        status, outages, _ = self.outages.report()
         if status:
             yield GaugeMetricFamily("Internet_Up", "0 during an outage, whatever its cause, and 1 otherwise", value=0 if status.cause else 1)
             cause = GaugeMetricFamily("Outage_Cause", "1 for the likely cause of the outage that is going on", labels=["cause"])
@@ -93,10 +96,33 @@ class Collector:
                 cause.add_metric([name], int(name == status.cause))
             yield cause
 
+        length = GaugeMetricFamily("Outage_Length", "Seconds that each of the latest outages lasted. The state is now, over or uncertain", labels=["start", "cause", "state"])
+        for outage in outages[-LISTED_OUTAGES:]:
+            state = "now" if outage.end is None else "over" if outage.start_known and outage.end_known else "uncertain"
+            end = self.wall_time() if outage.end is None else outage.end
+            length.add_metric([to_text(outage.start), outage.cause, state], max(0, end - outage.start))
+        yield length
+
+        score = None
         if summary:
+            score = health_score(summary, my_dns_latency, self.settings.weights, self.settings.thresholds)
             health = GaugeMetricFamily("Health_Stats", "Overall internet health function")
-            health.add_metric([], health_score(summary, my_dns_latency, self.settings.weights, self.settings.thresholds))
+            health.add_metric([], score)
             yield health
+
+        connection = rate_connection(status, summary, blocked, score)
+        if connection is not None:
+            yield GaugeMetricFamily("Connection_Status", "0 is down, 1 is poor, 2 is good, 3 is working but not measured as ping is blocked", value=connection)
+        connected = {report.site for report in web if report.latest and not report.latest.error}
+        down = [site.down and site.site not in connected for site in sites]
+        areas = GaugeMetricFamily("Area_Status", "Where a problem is: 0 is a problem, 1 is slow, 2 is fine, 3 is unknown, 4 is not set up", labels=["area"])
+        for name, value in rate_areas(status, connection, router, my_dns_latency, down, summary, self.settings).items():
+            areas.add_metric([name], value)
+        yield areas
+        activities = GaugeMetricFamily("Activity_Rating", "What the connection is good enough for, as an estimate: 0 is poor, 1 is fair, 2 is good", labels=["activity"])
+        for name, value in rate_activities(connection, summary).items():
+            activities.add_metric([name], value)
+        yield activities
 
     def log_blocked(self, blocked):
         if blocked and not self.was_blocked:
