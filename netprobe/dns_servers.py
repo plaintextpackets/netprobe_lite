@@ -11,6 +11,7 @@ What counts as what, the same as in v1:
 """
 
 import logging
+import select
 import socket
 import threading
 from collections import deque
@@ -61,7 +62,8 @@ class ServerReport:
 @dataclass(eq=False)
 class State:
     server: DnsServer
-    job: Job
+    client: "Client"
+    job: Job = None
     latest: Lookup | None = None
     total: int = 0
     failed: int = 0
@@ -71,54 +73,116 @@ class State:
     lookups: deque = field(default_factory=deque)
 
 
-def look_up(name, server, timeout=TIMEOUT):
-    """Returns how many seconds the lookup took, or raises LookupFailed or OSError.
+class Client:
+    """Looks up names at one server, always from the same port.
 
-    Doesn't use dnspython's own sending, as its timeout goes wrong when the clock is changed.
+    Docker Desktop (seen in 4.28) stops delivering replies to a port that was used and then rested for some
+    minutes, until it's restarted. With a new port for each lookup, ever more lookups would fail.
+
+    The port can still turn out to be such a one, or the network can change. So after a lookup without a
+    reply, the next is sent from a new port as well, and the port that gets the reply is kept.
     """
-    query = dns.message.make_query(name, "A")
-    family = socket.AF_INET6 if ":" in server.address else socket.AF_INET
-    with socket.socket(family, socket.SOCK_DGRAM) as connection:
-        connection.connect((server.address, server.port)) # Only lets replies from this server through
-        packet = query.to_wire()
+
+    def __init__(self, server):
+        self.server = server
+        self.sockets = [] # The one that got the last reply comes first
+        self.silent = False # Whether the last lookup got no reply
+
+    def look_up(self, name, timeout=TIMEOUT):
+        """Returns how many seconds the lookup took, or raises LookupFailed or OSError. Must not run twice at once.
+
+        Doesn't use dnspython's own sending, as its timeout goes wrong when the clock is changed.
+        """
+        self.prepare()
+        query = dns.message.make_query(name, "A")
         started = clock()
-        connection.send(packet)
-        while True:
+        self.silent = True
+        waiting, error = self.send(query.to_wire())
+        while waiting:
             left = started + timeout - clock()
             if left <= 0:
                 raise LookupFailed("no reply")
-            connection.settimeout(left)
-            try:
-                data = connection.recv(65535)
-            except TimeoutError:
-                raise LookupFailed("no reply") from None
-            took = clock() - started
-            try:
-                reply = dns.message.from_wire(data, ignore_trailing=True)
-            except dns.exception.DNSException:
-                continue
-            if query.is_response(reply):
-                break
+            for connection in select.select(waiting, [], [], left)[0]:
+                try:
+                    data = connection.recv(65535)
+                    took = clock() - started
+                    reply = dns.message.from_wire(data, ignore_trailing=True)
+                except OSError as problem: # For example that nothing listens there
+                    waiting.remove(connection)
+                    error = problem
+                    continue
+                except dns.exception.DNSException:
+                    continue
+                if query.is_response(reply): # Otherwise it may be a late one to an earlier lookup
+                    self.silent = False
+                    self.keep(connection)
+                    check(reply)
+                    return took
+        raise error
 
+    def prepare(self):
+        if self.silent or not self.sockets:
+            for connection in self.sockets[1:]:
+                connection.close()
+            self.sockets = self.sockets[:1]
+            family = socket.AF_INET6 if ":" in self.server.address else socket.AF_INET
+            connection = socket.socket(family, socket.SOCK_DGRAM)
+            connection.setblocking(False)
+            try:
+                connection.connect((self.server.address, self.server.port)) # Only lets replies from this server through
+            except OSError:
+                connection.close()
+                raise
+            self.sockets.append(connection)
+        for connection in self.sockets:
+            self.empty(connection)
+
+    def empty(self, connection):
+        """Removes late replies, and errors that belong to an earlier lookup."""
+        for _ in range(100): # Never endless, whatever arrives
+            try:
+                connection.recv(65535)
+            except BlockingIOError:
+                return
+            except OSError:
+                pass
+
+    def send(self, packet):
+        """The sockets on which a reply can come, and the last error."""
+        sent, error = [], None
+        for connection in self.sockets:
+            try:
+                connection.send(packet)
+                sent.append(connection)
+            except OSError as problem:
+                error = problem
+        return sent, error
+
+    def keep(self, connection):
+        for other in self.sockets:
+            if other is not connection:
+                other.close()
+        self.sockets = [connection]
+
+
+def check(reply):
     if reply.rcode() != dns.rcode.NOERROR:
         raise LookupFailed(f"the server answered {dns.rcode.to_text(reply.rcode())}", answered=True)
     # A very long answer is cut short. It still shows that the lookup works
     if not reply.flags & dns.flags.TC and not any(records.rdtype == dns.rdatatype.A for records in reply.answer):
         raise LookupFailed("the server gave no address", answered=True)
-    return took
 
 
 class DnsTester:
     """Call step() over and over from one thread. It never waits. report() can be called from any thread."""
 
-    def __init__(self, name, servers, look_up=look_up, start=start_thread, clock=clock):
-        self.name, self.look_up, self.clock = name, look_up, clock
+    def __init__(self, name, servers, new_client=Client, start=start_thread, clock=clock):
+        self.name, self.new_client, self.clock = name, new_client, clock
         self.lock = threading.Lock()
         self.last_step = now = clock()
-        self.states = [ # Spread over a second, so that they don't delay each other
-            State(server, Job(lambda server=server: self.work(server), INTERVAL, first=now + index / len(servers), start=start))
-            for index, server in enumerate(servers)
-        ]
+        self.states = [State(server, new_client(server)) for server in servers]
+        for index, state in enumerate(self.states): # Spread over a second, so that they don't delay each other
+            state.job = Job(lambda state=state: self.work(state.client), INTERVAL, first=now + index / len(servers), start=start)
 
     def step(self):
         with self.lock:
@@ -126,6 +190,7 @@ class DnsTester:
             if now - self.last_step > PAUSE: # Asleep or frozen, so nothing is known about that time
                 for state in self.states:
                     state.job.forget()
+                    state.client = self.new_client(state.server) # The old one's port has rested, and it may still be in use
                     state.latest = state.failing_since = None
                     state.failures_in_a_row = 0
             self.last_step = now
@@ -137,9 +202,9 @@ class DnsTester:
                 while state.lookups and state.lookups[0].time < now - HISTORY:
                     state.lookups.popleft()
 
-    def work(self, server): # In its own thread
+    def work(self, client): # In its own thread
         try:
-            return self.look_up(self.name, server) * 1000, None, True
+            return client.look_up(self.name) * 1000, None, True
         except LookupFailed as error:
             return None, str(error), error.answered
         except Exception as error: # Mostly that there is no network

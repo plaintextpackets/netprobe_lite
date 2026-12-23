@@ -84,6 +84,8 @@ How DNS tests work, settled in step 6:
 - Whether the server answered at all is kept, for step 9. A router that answers with an error can be reached, so the fault is further away
 - If Netprobe's own computer refuses to do the lookup, or was asleep, nothing is reported
 - Each lookup is kept in memory for 5 minutes
+- All lookups at a server are sent from the same port. Docker Desktop (seen in 4.28) stops delivering replies to a UDP port that was used and then rested for some minutes, until it's restarted. A new port for each lookup, as in v1, used up ever more of them: failures at 8.8.8.8 rose from 0 to 35% in 14 hours, which v2 showed as short DNS outages that weren't real
+- After a lookup without a reply, the next is sent from the old port and from a new one, and the one that gets the reply is kept. That is still one lookup every 10 seconds, so real failures show as before. After the computer slept, a new port is used
 
 How the score and `/metrics` work, settled in step 7:
 
@@ -258,4 +260,4 @@ Each step is one small pull request into `next` with its own tests, unless it sa
 - Step 18: the README and the bug report form still describe v1. The upgrade guide links to `compose.yml` on `main`
 - Step 17: the release workflow for v2 has never run, and neither has the weekly rebuild. The beta is the first real test of the former
 - Step 18: set up the environment `rebuild` before `main` becomes the default branch, then start a rebuild by hand
-- Docker Desktop loses some lookups at 8.8.8.8: 9 of 40 in a container and none of 40 from Windows at the same time. Two in a row count as a DNS outage, and 8.8.8.8 is the default for the user's own server, so v2 reports short outages that aren't real
+- Docker's own DNS forwards the pinger's name lookups, one per site every 5 minutes, and still uses a new port for each. On Docker Desktop that may use up the ports for 8.8.8.8 within weeks if it's never restarted (an estimate). A failed lookup there only means that the old address is kept
