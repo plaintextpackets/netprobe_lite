@@ -1,0 +1,3 @@
+# The image only holds dependencies, the code is mounted from the repo
+*
+!requirements.txt

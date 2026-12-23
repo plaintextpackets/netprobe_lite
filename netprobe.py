@@ -34,6 +34,7 @@ if __name__ == '__main__':
             print("Error testing network")
             logger.error("Error testing network")
             logger.error(e)
+            time.sleep(probe_interval) # Pause before retrying
             continue
 
         # Connect to Redis
@@ -44,7 +45,8 @@ if __name__ == '__main__':
 
             # Save Data to Redis
 
-            cache_interval = probe_interval + 15 # Set the redis cache TTL slightly longer than the probe interval
+            # Results must outlive the next collection, which takes longer when the connection is down
+            cache_interval = int(probe_interval + collector.max_duration + 15)
 
             cache.redis_write('netprobe',json.dumps(stats),cache_interval)
 

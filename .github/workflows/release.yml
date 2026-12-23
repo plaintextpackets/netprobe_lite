@@ -1,0 +1,46 @@
+name: Release
+
+# Publishes the v1 image to Docker Hub when a v1.x.x tag is pushed.
+#
+# Requires a GitHub environment called "release" with:
+#   - yourself as a required reviewer, so that nothing is published without approval
+#   - the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN
+#
+# Only v1 may move the :latest tag. Existing installs pull it automatically and mount
+# their own copy of the v1 code over it, so any other version would break them.
+
+on:
+  push:
+    tags: ["v1.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          pull: true
+          tags: |
+            plaintextpackets/netprobe:${{ github.ref_name }}
+            plaintextpackets/netprobe:latest
