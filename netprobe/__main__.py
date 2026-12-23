@@ -51,7 +51,7 @@ def main():
         signal.signal(number, lambda *_: stop.set())
     log.info("Pinging %s", ", ".join(settings.sites))
     log.info("Testing DNS servers %s", ", ".join(server.name for server in settings.all_dns_servers))
-    pinger = Pinger(settings.sites, ADDRESSES)
+    pinger = Pinger(settings.sites, ADDRESSES, settings.router)
     dns_tester = DnsTester(settings.dns_test_site, settings.all_dns_servers)
     web_tester = WebTester(pinger.sites)
     outages = OutageWatcher(pinger, dns_tester, web_tester, settings.my_dns_server, Storage())

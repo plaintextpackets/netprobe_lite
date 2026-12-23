@@ -83,6 +83,7 @@ class SiteReport:
     address: str | None
     lookup_failing_since: float | None
     pings: tuple[Ping, ...] # The last 5 minutes, oldest first
+    has_answered: bool = False # At least once since Netprobe started
 
 
 @dataclass(eq=False)
@@ -94,6 +95,7 @@ class Site:
 
     down: bool | None = None
     since: float | None = None
+    has_answered: bool = False
     silent_since: float | None = None # Last reply, or the first ping if there was none
     error: str | None = None # Why pings can't be measured
 
@@ -142,7 +144,7 @@ def is_address(name):
 class Pinger:
     """Call step() over and over from one thread. report() can be called from any thread."""
 
-    def __init__(self, names, addresses=(), open_socket=PingSocket, find_addresses=find_addresses, start=start_thread, clock=clock, sleep=time.sleep):
+    def __init__(self, names, addresses=(), router=None, open_socket=PingSocket, find_addresses=find_addresses, start=start_thread, clock=clock, sleep=time.sleep):
         self.open_socket, self.find_addresses, self.start = open_socket, find_addresses, start
         self.clock, self.sleep = clock, sleep
         self.lock = threading.Lock()
@@ -153,13 +155,16 @@ class Pinger:
         self.in_flight = {} # Ping number: (site, ping)
         self.lookups = queue.SimpleQueue()
         targets = []
-        for index, name in enumerate((*names, *addresses)): # Spread over the second, so that pings don't delay each other
-            site = Site(name, next_ping=now + INTERVAL * index / (len(names) + len(addresses)))
+        everything = [*names, *addresses, *([router] if router else [])]
+        for index, name in enumerate(everything): # Spread over the second, so that pings don't delay each other
+            site = Site(name, next_ping=now + INTERVAL * index / len(everything))
             if is_address(name):
                 site.address, site.next_lookup = name, None
             targets.append(site)
         self.targets = targets
-        self.sites, self.addresses = targets[:len(names)], targets[len(names):]
+        self.sites = targets[:len(names)]
+        self.addresses = targets[len(names):len(names) + len(addresses)]
+        self.router = targets[-1] if router else None
 
     def step(self):
         """Waits until there is something to do, but never long, and does it."""
@@ -192,6 +197,10 @@ class Pinger:
         """The addresses that are only there to tell a lost connection from failed name lookups."""
         return self.report_on(self.addresses, with_pings)
 
+    def report_router(self, with_pings=True):
+        """None if the user hasn't entered the router's address."""
+        return self.report_on([self.router], with_pings)[0] if self.router else None
+
     def report_on(self, targets, with_pings):
         with self.lock:
             now = self.clock()
@@ -204,6 +213,7 @@ class Pinger:
                     address=site.address,
                     lookup_failing_since=site.lookup_failing_since,
                     pings=tuple(Ping(ping.sent, ping.number, ping.reply_time) for ping in site.pings) if with_pings else (),
+                    has_answered=site.has_answered,
                 )
                 for site in targets
             ]
@@ -280,6 +290,7 @@ class Pinger:
         if not site: # A duplicate, or older than anything we keep
             return
         ping.reply_time = max(received - ping.sent, 0)
+        site.has_answered = True
         site.silent_since = max(received, site.silent_since or 0) # Replies can arrive out of order
         if site.down is not False:
             if site.down:

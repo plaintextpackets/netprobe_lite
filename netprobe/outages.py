@@ -3,9 +3,14 @@
 There is an outage when half or more of the sites are down, the same rule as for the score, or when
 the user's DNS server stops working. The causes, with the most serious first:
 
-- connection: nothing on the internet can be reached
+- home: nothing can be reached, not even the user's router
+- connection: nothing on the internet can be reached, and it isn't known whether the router can be
+- provider: the router can be reached, but nothing on the internet
 - dns: the connection works, but names can't be looked up
 - sites: half or more of the sites are down, but something else can be reached
+
+Home or provider is decided when the connection is lost. Many people restart their router during an
+outage of their provider, which doesn't make it a problem at home.
 
 Time in which Netprobe couldn't measure, for example because it wasn't running, is kept as
 unknown. An outage that such a time interrupts ends there, as nobody knows how it went on.
@@ -27,11 +32,14 @@ from netprobe.icmp import clock
 log = logging.getLogger(__name__)
 
 CAUSES = { # The most serious first
+    "home": "not even the router can be reached, so it's probably the router or the home network",
     "connection": "nothing on the internet can be reached",
+    "provider": "the router can be reached, but nothing on the internet, so it's probably the provider",
     "dns": "name lookups fail, although the connection works",
     "sites": "most of the sites can't be reached, although the connection works",
 }
 SERIOUSNESS = list(CAUSES)
+CONNECTION_LOST = ("home", "connection", "provider")
 
 # All in seconds
 STEP = 0.5
@@ -79,10 +87,10 @@ def down_since(site, connections):
     return after[0].time if after else None
 
 
-def find_status(sites, connections, addresses, dns, ignore_dns_before=-math.inf):
+def find_status(sites, connections, addresses, router, dns, ignore_dns_before=-math.inf):
     """What is going on now, or None if that isn't known.
 
-    `dns` is the report on the user's own server. `connections` has the web connections by site.
+    `router` is None if the user hasn't entered its address. `dns` is the report on the user's own server. `connections` has the web connections by site.
     """
     since = {site.site: down_since(site, connections.get(site.site, ())) for site in sites}
     down = [site for site in sites if since[site.site] is not None]
@@ -91,7 +99,9 @@ def find_status(sites, connections, addresses, dns, ignore_dns_before=-math.inf)
     if 2 * len(down) >= len(sites):
         start = sorted(since[site.site] for site in down)[math.ceil(len(sites) / 2) - 1] # When it became half
         if len(down) + len(unknown) == len(sites) and not any(address.down is False for address in addresses):
-            return Status("connection", start)
+            if not router or router.down is None or not router.has_answered: # Some routers never answer pings
+                return Status("connection", start)
+            return Status("home" if router.down else "provider", start)
         without_address = [site for site in down if site.address is None]
         return Status("dns" if 2 * len(without_address) >= len(down) else "sites", start)
     if 2 * (len(down) + len(unknown)) >= len(sites):
@@ -132,7 +142,8 @@ class OutageWatcher:
         self.known_this_run = False # Whether known_until is from this run
         self.status = None
         self.current = None # The outage that is going on
-        self.opened = self.logged = None
+        self.opened = self.logged = self.lost = None
+        self.router_checked = False
         self.was_up = False
         self.up_since = None
         self.clock_settled = False
@@ -146,9 +157,21 @@ class OutageWatcher:
         sites = self.pinger.report(with_pings=False)
         connections = {report.site: report.connections for report in self.web_tester.report()}
         dns = next(report for report in self.dns_tester.report() if report.server == self.my_dns_server)
-        status = find_status(sites, connections, self.pinger.report_addresses(with_pings=False), dns, self.connection_bad_until)
+        router = self.pinger.report_router(with_pings=False)
+        status = find_status(sites, connections, self.pinger.report_addresses(with_pings=False), router, dns, self.connection_bad_until)
+        self.check_router(router, status)
         with self.lock:
             self.update(status, now)
+
+    def check_router(self, router, status):
+        if self.router_checked or not router or not status or status.cause or router.down is None:
+            return
+        self.router_checked = True
+        if router.down and not router.has_answered:
+            log.warning(
+                "The internet works, but the router at %s doesn't answer pings. Check its address in the settings. "
+                "Without an answer, problems at home can't be told from problems at the provider", router.site,
+            )
 
     def update(self, status, now):
         jumped = self.follow_clock(now)
@@ -172,11 +195,14 @@ class OutageWatcher:
                 self.connection_bad_until = now # Lookups that failed until now aren't the fault of the DNS server
             if not self.current:
                 self.current = Outage(begin, cause=status.cause, start_known=self.was_up)
-                self.opened, self.logged = now, None
+                self.opened, self.logged, self.lost = now, None, None
                 self.note(self.outages, self.current, ("start", "end"))
-            elif SERIOUSNESS.index(status.cause) < SERIOUSNESS.index(self.current.cause):
+            elif self.is_better_cause(status.cause, now):
                 self.current.cause, self.current.start = status.cause, min(self.current.start, begin)
                 self.changed()
+            if self.lost is None and status.cause in CONNECTION_LOST:
+                self.lost = now
+            self.status = replace(status, cause=self.current.cause)
             if now - self.opened >= LOG_AFTER and self.logged != self.current.cause:
                 self.logged = self.current.cause
                 log.warning("Outage since %s: %s", datetime.fromtimestamp(self.current.start).strftime("%H:%M:%S"), CAUSES[self.current.cause])
@@ -192,6 +218,11 @@ class OutageWatcher:
 
         if now >= self.next_save:
             self.save_last_seen(now)
+
+    def is_better_cause(self, cause, now):
+        if cause in CONNECTION_LOST and self.lost is not None and now - self.lost >= LOG_AFTER:
+            return False # Decided. The router may have been restarted since
+        return SERIOUSNESS.index(cause) < SERIOUSNESS.index(self.current.cause)
 
     def interrupt(self):
         """Nothing is known from here on."""

@@ -36,9 +36,10 @@ def dns(latency=20, my_latency=20):
 
 
 class Fake:
-    def __init__(self, reports):
+    def __init__(self, reports, router=None):
         self.report = lambda: reports
         self.report_addresses = lambda: [site("1.1.1.1")]
+        self.report_router = lambda: router
         self.clock = lambda: NOW
 
 
@@ -303,11 +304,32 @@ def test_new_metrics():
     assert (metrics["DNS_Lookups_total", "Google_DNS"], metrics["DNS_Failures_total", "Google_DNS"]) == (6, 1)
 
 
-@pytest.mark.parametrize("cause,up,shown", [(None, 1, [0, 0, 0]), ("connection", 0, [1, 0, 0]), ("dns", 0, [0, 1, 0]), ("sites", 0, [0, 0, 1])])
+@pytest.mark.parametrize("cause,up,shown", [(None, 1, [0, 0, 0, 0, 0]), ("home", 0, [1, 0, 0, 0, 0]), ("dns", 0, [0, 0, 0, 1, 0])])
 def test_outage_metrics(cause, up, shown):
     found = {family.name: family for family in families(HEALTHY, outages=Fake((Status(cause, NOW), (), ())))}
     assert found["Internet_Up"].samples[0].value == up
     assert [sample.value for sample in found["Outage_Cause"].samples] == shown
+
+
+def collect_with_router(router):
+    collector = Collector(DEFAULTS, Fake(HEALTHY, router), Fake(dns()), Fake(()), NO_OUTAGE)
+    return {(sample.name, *sample.labels.values()): sample.value for family in collector.collect() for sample in family.samples}
+
+
+def test_router_metrics():
+    metrics = collect_with_router(site("192.168.1.1", reply=0.002))
+    assert metrics["Router_Up",] == 1
+    assert metrics["Router_Stats", "latency"] == pytest.approx(2)
+    assert metrics["Health_Stats",] == score(HEALTHY) # It isn't part of the score
+    assert ("Network_Stats", "loss", "192.168.1.1") not in metrics
+    down = collect_with_router(site("192.168.1.1", silent=[(300, 0)]))
+    assert (down["Router_Up",], down["Router_Stats", "loss"], down["Health_Stats",]) == (0, 100, score(HEALTHY))
+    assert ("Router_Stats", "latency") not in down
+
+
+def test_no_router_metrics_without_a_router():
+    assert not [name for name, *_ in collect(HEALTHY) if name.startswith("Router")]
+    assert not [name for name, *_ in collect_with_router(SiteReport("192.168.1.1", None, None, None, None, None, ())) if name.startswith("Router")]
 
 
 def test_prometheus_text():
